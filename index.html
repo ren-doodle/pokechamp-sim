@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ポケチャン対戦シミュレーター</title>
+<link rel="stylesheet" href="style.css?v=13">
+
+</head>
+<body>
+<header id="topbar">
+  <button class="brand" data-go="title">⚔︎ ポケチャン対戦シミュ</button>
+  <nav>
+    <button data-go="team">マイパーティ</button>
+    <button data-go="play">対戦（選出・シミュ）</button>
+    <button data-go="calc">ダメージ計算</button>
+  </nav>
+  <div id="rulebadge"></div>
+</header>
+<main id="app"><p class="loading">読み込み中…</p></main>
+<footer>
+  使用率データ: <a href="https://championsbattledata.com/" target="_blank" rel="noopener">Pokémon Champions Battle Data</a>（公式ランクマッチ）／
+  計算: <a href="https://github.com/smogon/damage-calc" target="_blank" rel="noopener">@smogon/calc</a>／ 非公式の個人用ツールです
+</footer>
+<script type="module" src="app.js?v=2"></script>
+</body>
+</html>

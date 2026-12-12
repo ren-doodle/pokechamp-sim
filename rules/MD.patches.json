@@ -1,0 +1,19 @@
+{
+  "_説明": "チャンピオンズ独自の変更（アプデ情報）。計算ライブラリや技データが追いついていない差分をここに書く。アプリ起動時に読み込まれる。編集したらブラウザを再読み込み。",
+  "updated": "2026-12-12",
+  "abilityMods": {
+    "Toxic Boost":  { "stage": "bp", "category": "Physical", "status": ["psn", "tox"], "mult": 2.0, "note": "どくぼうそう：本編1.5倍 → チャンピオンズ(M-D〜)は2倍" },
+    "Transistor":   { "stage": "at", "type": "Electric", "mult": 1.3, "note": "トランジスタ：でんき技1.3倍（計算ライブラリ未対応のため追加）" },
+    "Dragon's Maw": { "stage": "at", "type": "Dragon", "mult": 1.5, "note": "りゅうのあぎと：ドラゴン技1.5倍（計算ライブラリ未対応のため追加）" }
+  },
+  "learnsetRemove": {
+    "Dondozo": { "moves": ["Yawn", "Fissure"], "note": "ヘイラッシャ：あくび・じわれ没収（M-D）" }
+  },
+  "learnsetAdd": {},
+  "sources": [
+    "https://yakkun.com/ch/zukan/search/?tokusei=137",
+    "https://battlenest.jp/dex/ability/toxic-boost",
+    "https://game8.jp/pokemon-champions/777049",
+    "https://x.com/denfaminicogame/status/2128063021377548701"
+  ]
+}

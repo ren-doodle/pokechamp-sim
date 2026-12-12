@@ -1,0 +1,21 @@
+{
+  "id": "MD",
+  "name": "レギュレーション M-D（シングル）",
+  "season": "M9（2026/12/02〜2027/01/06）",
+  "usageFormat": "Singles",
+  "level": 50,
+  "teamSize": 6,
+  "pickSize": 3,
+  "megaPerBattle": 1,
+  "itemClause": true,
+  "statPoints": { "total": 66, "perStat": 32 },
+  "bannedSpecies": [],
+  "bannedItems": [],
+  "notes": [
+    "Lv50固定・個体値31固定。HP=種族値+75+能力ポイント、他=(種族値+20+能力ポイント)×性格補正",
+    "メガシンカは1試合1回",
+    "同じ持ち物は2匹以上に持たせられない",
+    "使えるポケモン・持ち物はチャンピオンズの登録リストに準拠（計算ライブラリ @smogon/calc のチャンピオンズ版）",
+    "M-Dで追加: メガラティアス／メガラティオス／メガヒードラン／メガシャリタツ ほか"
+  ]
+}

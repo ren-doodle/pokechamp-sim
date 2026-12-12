@@ -1,0 +1,1801 @@
+// ポケチャン対戦シミュレーター（シングル）
+import * as C from './vendor/calc.mjs';
+
+const gen = C.Generations.get(0); // gen 0 = ポケモンチャンピオンズ（Lv50・能力ポイント制）
+const toID = C.toID;
+// ライブラリ（v0.12.0）のチャンピオンズ用データはM-C時点のもので、M-D解禁分（ヒードラン・ラティオス等27体、
+// こだわりハチマキ等の持ち物、一部の専用技）が無い。無いものだけ本編SV（第9世代）のデータで補う。
+// ステータス計算は gen.num===0 の判定なのでチャンピオンズ式のまま。
+const gen9 = C.Generations.get(9);
+const PATCHED = { species: new Set(), moves: new Set(), items: new Set() };
+for (const k of ['species', 'moves', 'items', 'abilities']) {
+  const store = gen[k]; const orig = store.get.bind(store);
+  store.get = id => { const v = orig(id); if (v) return v; const w = gen9[k].get(id); if (w && PATCHED[k]) PATCHED[k].add(w.name); return w; };
+}
+const STATS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+const STAT_JA = { hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ' };
+const STAT_S = { hp: 'H', atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' };
+const STAT_FROM_EN = { 'Attack': 'atk', 'Defense': 'def', 'Sp. Atk': 'spa', 'Sp. Def': 'spd', 'Speed': 'spe' };
+const TYPE_COLOR = { Normal: '#9fa19f', Fire: '#e62829', Water: '#2980ef', Electric: '#e0ac00', Grass: '#3fa129', Ice: '#3dcef3', Fighting: '#ff8000', Poison: '#9141cb', Ground: '#915121', Flying: '#81b9ef', Psychic: '#ef4179', Bug: '#91a119', Rock: '#afa981', Ghost: '#704170', Dragon: '#5060e1', Dark: '#624d4e', Steel: '#60a1b8', Fairy: '#ef70ef', Stellar: '#40b5a5' };
+
+let RULES, RULE, USAGE, JA;
+let usageById = {};
+let view = 'title';
+let mode = localStorage.getItem('pcs:mode2') || 'median'; // worst=不運 / median=中央値
+
+// ---------------------------------------------------------------- 読み込み
+async function loadJSON(p) { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p); return r.json(); }
+
+async function init() {
+  RULES = await loadJSON('rules/index.json');
+  const ruleId = localStorage.getItem('pcs:rule') || RULES.active;
+  await loadRule(RULES.rules.includes(ruleId) ? ruleId : RULES.active);
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  go('title');
+}
+
+async function loadRule(id) {
+  RULE = await loadJSON(`rules/${id}.json`);
+  localStorage.setItem('pcs:rule', id);
+  JA = await loadJSON('data/ja_names.json').catch(() => ({ species: {}, moves: {}, abilities: {}, items: {}, types: {}, natures: {}, forms: {} }));
+  USAGE = await loadJSON(`data/${id}/usage.json`).catch(() => ({ pokemon: [], fetchedAt: '未取得' }));
+  usageById = {};
+  for (const u of USAGE.pokemon) { u.name = calcName(u.name); usageById[toID(u.name)] = u; }
+  LEARN = await loadJSON('data/learnsets.json').catch(() => ({}));
+  // アプデ情報（チャンピオンズ独自の変更）：rules/<id>.patches.json
+  PATCH = await loadJSON(`rules/${id}.patches.json`).catch(() => ({}));
+  // 自動取得したアプデ情報（Showdownのチャンピオンズ用データ・毎朝更新）。手書きの patches.json が優先
+  AUTO = await loadJSON('data/champ_changes.json').catch(() => ({ moves: {}, abilities: {}, items: {} }));
+  AUTO.applied = [];
+  for (const [mid, f] of Object.entries(AUTO.moves || {})) {
+    const m = gen.moves.get(mid); if (!m) continue;
+    for (const k of ['basePower', 'type', 'category', 'priority']) if (k in f && m[k] !== f[k]) { AUTO.applied.push(`${jaMove(m.name)}：${k === 'basePower' ? '威力' : k === 'type' ? 'タイプ' : k === 'category' ? '分類' : '優先度'} ${m[k]}→${f[k]}`); m[k] = f[k]; }
+  }
+  PATCH.abilityMods = { ...(PATCH.abilityMods || {}) };
+  AUTO.unread = [];
+  for (const [aid, v] of Object.entries(AUTO.abilities || {})) {
+    const ab = gen.abilities.get(aid); if (!ab) continue;
+    if (PATCH.abilityMods[ab.name]) continue;               // 手書きで登録済み
+    if (v.rule) PATCH.abilityMods[ab.name] = { ...v.rule, note: `${jaAbility(ab.name)}：倍率${v.rule.mult}倍（自動取得）` };
+    else AUTO.unread.push(jaAbility(ab.name));               // 処理が変わっているが倍率は読めない＝要確認
+  }
+  globalThis.PCS_PATCH = PATCH;
+  for (const [sp, v] of Object.entries(PATCH.learnsetRemove || {})) {
+    const k = toID(sp), rm = new Set((v.moves || []).map(toID));
+    if (LEARN[k]) LEARN[k] = LEARN[k].filter(m => !rm.has(m));
+    const u = usageById[k]; if (u) u.moves = u.moves.filter(m => !rm.has(toID(m.name)));
+  }
+  for (const [sp, v] of Object.entries(PATCH.learnsetAdd || {})) {
+    const k = toID(sp); LEARN[k] = [...new Set([...(LEARN[k] || []), ...(v.moves || []).map(toID)])];
+  }
+  buildDatalists();
+  document.getElementById('rulebadge').innerHTML =
+    `${esc(RULE.name)}<br>使用率 ${esc(USAGE.fetchedAt || '')} 取得（${USAGE.pokemon.length}体）`;
+}
+
+const K = name => `pcs:${RULE.id}:${name}`;
+const save = (name, v) => localStorage.setItem(K(name), JSON.stringify(v));
+const load = (name, d) => { try { const v = JSON.parse(localStorage.getItem(K(name))); return v ?? d; } catch { return d; } };
+
+// ---------------------------------------------------------------- 日本語名
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const FORME_JA = { Bond: 'きずなへんげ', F: 'メス', M: 'オス', Alola: 'アローラ', Galar: 'ガラル', Hisui: 'ヒスイ', Paldea: 'パルデア', 'Paldea-Combat': 'パルデア・コンバット', 'Paldea-Blaze': 'パルデア・ブレイズ', 'Paldea-Aqua': 'パルデア・ウォーター', 'Low-Key': 'ローなすがた', Four: '4ひきかぞく', Fancy: 'ファンシーなもよう', Super: 'とくだいサイズ', Large: 'おおきいサイズ', Small: 'ちいさいサイズ', Yellow: 'イエローフェザー', Blue: 'ブルーフェザー', White: 'ホワイトフェザー', Dusk: 'たそがれのすがた', Midnight: 'まよなかのすがた', Droopy: 'たれたすがた', Stretchy: 'のびたすがた', Eternal: 'えいえんのはな', Wash: 'ウォッシュ', Heat: 'ヒート', Mow: 'カット', Frost: 'フロスト', Fan: 'スピン' };
+// 使用率データの名前 → 計算ライブラリの名前（例: Aegislash → Aegislash-Shield）
+function calcName(name) {
+  if (gen.species.get(toID(name))) return gen.species.get(toID(name)).name;
+  for (const suf of ['Both', 'Shield', 'Curly', 'Male', 'Disguised', 'Average']) { const sp = gen.species.get(toID(name + suf)); if (sp) return sp.name; }
+  return name;
+}
+function jaSpecies(name) {
+  if (!name) return '';
+  const id = toID(name);
+  if (/^aegislash/.test(id)) return 'ギルガルド';
+  const sp = gen.species.get(id);
+  const baseName = sp?.baseSpecies && sp.baseSpecies !== sp.name ? sp.baseSpecies : null;
+  const baseJa = baseName ? (JA.species[toID(baseName)] || baseName) : null;
+  const f = JA.forms?.[id];
+  if (f) return (!baseJa || f.includes(baseJa)) ? f : `${baseJa}(${f})`;
+  if (JA.species[id]) return JA.species[id];
+  if (baseName) {
+    const forme = name.slice(baseName.length + 1);
+    if (FORME_JA[forme]) return `${baseJa}(${FORME_JA[forme]})`;
+    if (/^Mega/.test(forme)) return 'メガ' + baseJa + forme.replace(/^Mega-?/, '').replace(/-/g, '');
+    return `${baseJa}(${forme})`;
+  }
+  return name;
+}
+const jaMove = n => n ? (JA.moves[toID(n)] || n) : '';
+const ITEM_JA_EXTRA = { leek: 'ながねぎ' };
+function jaItem(n) {
+  if (!n) return 'なし';
+  const id = toID(n);
+  if (JA.items[id]) return JA.items[id];
+  if (ITEM_JA_EXTRA[id]) return ITEM_JA_EXTRA[id];
+  const z = n.match(/^(.*) ([XYZ])$/); // 新メガストーン「〇〇ナイトZ」など
+  if (z && JA.items[toID(z[1])]) return JA.items[toID(z[1])] + z[2];
+  return n;
+}
+const jaAbility = n => n ? (JA.abilities[toID(n)] || n) : '';
+const jaType = n => JA.types[toID(n)] || n;
+function jaNature(n) {
+  const nat = gen.natures.get(toID(n || ''));
+  if (!nat) return n || '';
+  const j = JA.natures[toID(n)] || n;
+  if (!nat.plus || nat.plus === nat.minus) return `${j}（補正なし）`;
+  return `${j}（${STAT_S[nat.plus]}↑${STAT_S[nat.minus]}↓）`;
+}
+function typeTag(t) { if (!t || t === '???') return ''; return `<span class="type" style="background:${TYPE_COLOR[t] || '#666'}">${esc(jaType(t))}</span>`; }
+
+// 入力候補（自作ドロップダウン）。ひらがな/カタカナ/英語の部分一致、空欄なら使用率順に全部出す
+let SPECIES_LIST = [], ALL_MOVES = [], LEARN = {}, PATCH = {}, AUTO = {};
+function buildDatalists() {
+  const banned = new Set((RULE.bannedSpecies || []).map(toID));
+  const spSet = new Set([...gen.species].filter(s => !/-Mega(-|$)/.test(s.name)).map(s => s.name)); // メガは持ち物で決まるので除外
+  for (const u of USAGE.pokemon) if (gen.species.get(toID(u.name))) spSet.add(gen.species.get(toID(u.name)).name); // M-D解禁分
+  SPECIES_LIST = [...spSet].filter(n => !banned.has(toID(n)) && !['Aegislash-Blade', 'Aegislash-Shield'].includes(n));
+  SPECIES_LIST.sort((a, b) => (usageById[toID(a)]?.rank ?? 999) - (usageById[toID(b)]?.rank ?? 999) || jaSpecies(a).localeCompare(jaSpecies(b), 'ja'));
+  const mvSet = new Set([...gen.moves].filter(m => m.name !== '(No Move)').map(m => m.name));
+  for (const u of USAGE.pokemon) for (const m of u.moves) mvSet.add(m.name);
+  ALL_MOVES = [...mvSet].sort((a, b) => jaMove(a).localeCompare(jaMove(b), 'ja'));
+}
+const kata = t => t.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+const norm = t => kata(String(t || '').toLowerCase().normalize('NFKC')).replace(/[\s・\-]/g, '');
+
+function speciesOptions() {
+  return SPECIES_LIST.map(n => { const u = usageById[toID(n)]; return { value: n, label: jaSpecies(n), sub: u ? `${u.rank}位` : '', html: spriteHTML(n, 'small') + esc(jaSpecies(n)) + ' ' + typesHTML(n) }; });
+}
+function learnable(species) {
+  let ls = LEARN[toID(species)];
+  if (!ls) { const sp = gen.species.get(toID(species)); if (sp?.baseSpecies) ls = LEARN[toID(sp.baseSpecies)]; }
+  if (!ls) return null;
+  return ls.map(id => gen.moves.get(id)?.name).filter(Boolean);
+}
+function moveOptionsFor(species) {
+  const u = usageById[toID(species)];
+  const used = (u?.moves || []).map(m => ({ name: m.name, pct: m.pct }));
+  const usedSet = new Set(used.map(m => m.name));
+  const rest = (learnable(species) || ALL_MOVES).filter(n => !usedSet.has(n)).sort((a, b) => jaMove(a).localeCompare(jaMove(b), 'ja'));
+  return [...used.map(m => ({ name: m.name, sub: `採用率${m.pct}%` })), ...rest.map(n => ({ name: n, sub: '' }))].map(o => {
+    let mv; try { mv = new C.Move(gen, o.name); } catch { }
+    const cat = mv ? { Physical: '物理', Special: '特殊', Status: '変化' }[mv.category] : '';
+    return { value: o.name, label: jaMove(o.name), sub: [o.sub, cat, mv?.bp ? `威力${mv.bp}` : ''].filter(Boolean).join(' '), html: (mv ? typeTag(mv.type) : '') + esc(jaMove(o.name)) };
+  });
+}
+function itemOptionsFor(species) {
+  const u = usageById[toID(species)];
+  const used = (u?.items || []).map(x => x.name);
+  const usedSet = new Set(used);
+  return [{ value: '', label: 'なし', sub: '' },
+    ...(u?.items || []).map(x => ({ value: x.name, label: jaItem(x.name), sub: `採用率${x.pct}%` })),
+    ...allowedItems().filter(n => !usedSet.has(n)).map(n => ({ value: n, label: jaItem(n), sub: '' }))];
+}
+function attachCombo(input, source, onPick) {
+  let box = null, idx = -1, items = [];
+  input.dataset.shown = input.value;
+  input.setAttribute('autocomplete', 'off');
+  const close = () => { box?.remove(); box = null; };
+  const draw = () => {
+    const raw = input.value === input.dataset.shown ? '' : input.value;
+    const q = norm(raw);
+    const all = source();
+    const qid = /^[\x00-\x7f]+$/.test(raw.trim()) ? toID(raw) : ''; // 英字で入力したときだけ英語名でも探す
+    let list = q ? all.filter(o => norm(o.label).includes(q) || (qid && toID(o.value).includes(qid))) : all;
+    if (q) list = list.map((o, k) => [o, k]).sort((a, b) => (norm(b[0].label).startsWith(q) - norm(a[0].label).startsWith(q)) || a[1] - b[1]).map(x => x[0]);
+    items = list.slice(0, 80);
+    if (!box || !box.isConnected) { document.querySelectorAll('.combo').forEach(x => x.remove()); box = document.createElement('div'); box.className = 'combo'; document.body.appendChild(box); }
+    const r = input.getBoundingClientRect();
+    box.style.left = (r.left + scrollX) + 'px'; box.style.top = (r.bottom + scrollY + 2) + 'px'; box.style.minWidth = Math.max(r.width, 220) + 'px';
+    box.innerHTML = items.length ? items.map((o, k) => `<div class="opt ${k === idx ? 'on' : ''}" data-k="${k}"><span>${o.html || esc(o.label)}</span>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ''}</div>`).join('') + (list.length > items.length ? `<div class="opt muted">…ほか${list.length - items.length}件（文字を入力して絞り込み）</div>` : '') : '<div class="opt muted">候補なし</div>';
+    box.querySelectorAll('.opt[data-k]').forEach(el => el.onmousedown = e => { e.preventDefault(); pick(items[+el.dataset.k]); });
+    box.querySelector('.opt.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  const pick = o => { close(); input.value = o.label; input.dataset.shown = o.label; input.blur(); onPick(o.value); };
+  input.addEventListener('focus', () => { idx = -1; draw(); input.select(); });
+  input.addEventListener('input', () => { idx = 0; draw(); });
+  input.addEventListener('keydown', e => {
+    if (e.isComposing || !box) return;
+    if (e.key === 'ArrowDown') { idx = Math.min(items.length - 1, idx + 1); draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); }
+    else if (e.key === 'Enter') { const o = items[Math.max(0, idx)]; if (o) pick(o); e.preventDefault(); }
+    else if (e.key === 'Escape') { input.value = input.dataset.shown; close(); input.blur(); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input) return;
+    if (!box) return; close();
+    if (input.value === input.dataset.shown) return;
+    if (input.value.trim() === '' && input.dataset.allowEmpty) { input.dataset.shown = ''; onPick(''); return; }
+    const vid = toID(input.value);
+    const exact = source().find(o => norm(o.label) === norm(input.value) || (vid && toID(o.value) === vid));
+    if (exact) { input.value = exact.label; input.dataset.shown = exact.label; onPick(exact.value); }
+    else input.value = input.dataset.shown;
+  }, 120));
+}
+
+function allowedItems() {
+  // 計算ライブラリのチャンピオンズ持ち物リスト ＋ 使用率データに出てくる持ち物（ライブラリ側の登録漏れを補う）
+  const set = new Set([...gen.items].map(i => i.name));
+  for (const u of USAGE.pokemon) for (const it of u.items) set.add(it.name);
+  const banned = new Set((RULE.bannedItems || []).map(toID));
+  return [...set].filter(n => !banned.has(toID(n))).sort((a, b) => jaItem(a).localeCompare(jaItem(b), 'ja'));
+}
+
+// ---------------------------------------------------------------- 見た目（画像 or タイプ色の玉）
+function orbHTML(species) {
+  const sp = gen.species.get(toID(species));
+  const t = sp?.types || ['Normal'];
+  const c1 = TYPE_COLOR[t[0]] || '#777', c2 = TYPE_COLOR[t[1] || t[0]] || c1;
+  return `<span class="orb" style="background:linear-gradient(90deg,${c1} 50%,${c2} 50%)"></span>`;
+}
+function spriteHTML(species, size = '') {
+  if (!species) return `<span class="sprite ${size}"></span>`;
+  const sp = gen.species.get(toID(species));
+  // メガ等は元の姿の画像で代用
+  const cands = [toID(species)];
+  if (sp?.baseSpecies) cands.push(toID(sp.baseSpecies));
+  const hit = cands.map(c => usageById[c]).find(Boolean);
+  const id = hit ? hit.id : cands[0]; // 画像ファイル名は使用率データ側のID
+  const orb = orbHTML(species).replace(/"/g, '&quot;');
+  return `<span class="sprite ${size}" title="${esc(jaSpecies(species))}"><img src="data/sprites/${id}.png" alt="" onerror="this.outerHTML='${orb.replace(/'/g, "\\'")}'"></span>`;
+}
+function typesHTML(species) { const sp = gen.species.get(toID(species)); return (sp?.types || []).map(typeTag).join(''); }
+
+// ---------------------------------------------------------------- 型（セット）
+const emptySP = () => ({ hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 });
+function speciesAbilities(name) {
+  const sp = gen.species.get(toID(name));
+  const s = new Set(Object.values(sp?.abilities || {}));
+  for (const a of usageById[toID(name)]?.abilities || []) s.add(a.name);
+  return [...s].filter(Boolean);
+}
+function usageSet(name) {
+  const u = usageById[toID(name)];
+  const set = {
+    species: name,
+    ability: u?.abilities?.[0]?.name || speciesAbilities(name)[0] || '',
+    item: u?.items?.[0]?.name || '',
+    nature: u?.natures?.[0]?.name || 'Serious',
+    sp: u?.spreads?.[0]?.sp ? { ...u.spreads[0].sp } : emptySP(),
+    moves: (u?.moves || []).slice(0, 4).map(m => m.name),
+  };
+  while (set.moves.length < 4) set.moves.push('');
+  return set;
+}
+// 保存データの型チェック：壊れていたら使える形に直す／使えなければ null
+function cleanSet(x) {
+  if (!x || typeof x !== 'object' || typeof x.species !== 'string' || !gen.species.get(toID(x.species))) return null;
+  const s = { ...x };
+  const sp = emptySP(); for (const k of STATS) sp[k] = Math.max(0, Math.min(RULE.statPoints.perStat, parseInt(x.sp?.[k]) || 0));
+  s.sp = sp;
+  s.moves = (Array.isArray(x.moves) ? x.moves : []).map(m => typeof m === 'string' && gen.moves.get(toID(m)) ? m : '').slice(0, 4);
+  while (s.moves.length < 4) s.moves.push('');
+  for (const k of ['ability', 'item', 'nature']) if (typeof s[k] !== 'string') s[k] = '';
+  if (s.nature && !gen.natures.get(toID(s.nature))) s.nature = 'Serious';
+  if (s.boosts && typeof s.boosts !== 'object') s.boosts = zeroBoosts();
+  return s;
+}
+function megaForm(set) { const st = C.MEGA_STONES[set.item]; return st ? (st[set.species] || null) : null; }
+function statsOf(set, mega = false) {
+  try {
+    const species = mega && megaForm(set) ? megaForm(set) : set.species;
+    const p = new C.Pokemon(gen, species, { nature: set.nature, evs: set.sp });
+    return p.stats;
+  } catch { return null; }
+}
+// 手入力の能力ポイント：0〜32、かつ合計66を超えない値に丸める
+function clampSP(sp, k, raw) {
+  const others = STATS.reduce((t, x) => t + (x === k ? 0 : (+sp[x] || 0)), 0);
+  return Math.max(0, Math.min(RULE.statPoints.perStat, RULE.statPoints.total - others, parseInt(raw) || 0));
+}
+const spTotal = sp => STATS.reduce((s, k) => s + (+sp[k] || 0), 0);
+
+function patchNotesHTML() {
+  const notes = [...Object.values(PATCH.abilityMods || {}), ...Object.values(PATCH.learnsetRemove || {}), ...Object.values(PATCH.learnsetAdd || {})].map(v => v.note).filter(Boolean);
+  const auto = AUTO.applied || [], unread = AUTO.unread || [], items = Object.keys(AUTO.items || {}).map(i => jaItem(gen.items.get(i)?.name || i));
+  if (!notes.length && !auto.length && !unread.length) return '';
+  return `<details style="margin-top:6px"><summary><b>反映済みのアプデ情報（${notes.length}件・${esc(PATCH.updated || '')}更新）</b></summary>
+    <ul class="muted" style="margin:4px 0 0;padding-left:18px">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+    ${auto.length ? `<div class="muted" style="margin-top:4px">技の数値変更（自動・計算に反映）：${auto.map(esc).join('／')}</div>` : ''}
+    ${unread.length || items.length ? `<div class="muted" style="margin-top:4px">処理が変わっている特性・持ち物（ダメージ以外の効果が中心・シミュには未反映）：${[...unread, ...items].map(esc).join('、')}</div>` : ''}
+    <div class="muted" style="margin-top:4px">自動取得：Showdownのチャンピオンズ用データ（${esc(AUTO.fetchedAt || '未取得')}）。手で足す場合は rules/${esc(RULE.id)}.patches.json</div></details>`;
+}
+// ================================================================ 画面切り替え
+function go(v) {
+  if (v === 'play') v = getBattle() ? 'battle' : 'setup';
+  view = v;
+  const tab = v === 'setup' || v === 'battle' ? 'play' : v;
+  document.querySelectorAll('#topbar nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
+  try { ({ title: renderTitle, team: renderTeam, setup: renderSetup, battle: renderBattle, calc: renderCalc })[v](); }
+  catch (e) {
+    // 保存データが壊れていて表示できないとき：その画面のデータだけ消して出し直す
+    console.error(e);
+    const key = { team: 'team', setup: 'setup', battle: 'battle', calc: 'calc' }[v];
+    document.getElementById('app').innerHTML = `<div class="panel"><b>この画面を表示できませんでした</b><p class="muted small">${esc(e.message)}</p>
+      ${key ? `<button class="primary" id="x-reset">この画面のデータを消して開き直す</button>` : ''}</div>`;
+    const b = document.getElementById('x-reset');
+    if (b) b.onclick = () => { localStorage.removeItem(K(key)); go(v === 'battle' ? 'setup' : v); };
+  }
+  window.scrollTo(0, 0);
+}
+
+// ================================================================ タイトル
+function renderTitle() {
+  const top = USAGE.pokemon.slice(0, 6);
+  const app = document.getElementById('app');
+  app.innerHTML = `
+  <div class="title">
+    <div class="orbs">${top.map(u => spriteHTML(u.name, 'big')).join('')}</div>
+    <div class="logo">ポケチャン対戦シミュレーター</div>
+    <div class="sub">シングル 6→3 ／ 相手の動きを想定してターンを進める“机上対戦”</div>
+    <div class="menu">
+      ${(() => {
+        const B = getBattle(); if (!B) return '<button class="primary" id="t-new">▶ シミュレーションを始める</button>';
+        const h = B.history[B.cur] || B.history[B.history.length - 1];
+        const nm = side => h.sides[side].team.map(m => jaSpecies(m.set.species)).join('・');
+        return `<button class="primary" id="t-battle">▶ 続きから<div class="small" style="font-weight:400;opacity:.85">${esc(nm('me'))} vs ${esc(nm('opp'))}／${esc(h.label)}${h.over ? '（決着済み）' : ''}</div></button>
+      <button class="primary" id="t-new">＋ 新しくシミュを始める</button>`;
+      })()}
+      <button id="t-setup">選出・相手の想定を決める</button>
+      <button id="t-team">マイパーティを編集</button>
+    </div>
+    <div class="panel small" style="text-align:left;max-width:560px">
+      <div class="row"><b>ルール</b>
+        <select id="t-rule">${RULES.rules.map(r => `<option value="${r}" ${r === RULE.id ? 'selected' : ''}>${r.length === 2 ? r[0] + '-' + r[1] : r}</option>`).join('')}</select>
+        <span>${esc(RULE.name)}／シーズン ${esc(RULE.season)}</span></div>
+      <ul class="muted" style="margin:6px 0 0;padding-left:18px">${RULE.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+      ${patchNotesHTML()}
+      <div class="muted" style="margin-top:6px">使用率：${esc(USAGE.source || '')}／取得 ${esc(USAGE.fetchedAt)}${USAGE.pokemon.length ? '' : ' ⚠︎ データ未取得。scripts/update_data.py を実行してください'}</div>
+    </div>
+  </div>`;
+  const tb = app.querySelector('#t-battle'); if (tb) tb.onclick = () => go('battle');
+  app.querySelector('#t-new').onclick = async () => {
+    if (getBattle() && !await ask('進行中のシミュを終了して、新しく始めますか？（選出画面へ進みます。パーティと選出の設定は残ります）')) return;
+    localStorage.removeItem(K('battle')); go('setup');
+  };
+  app.querySelector('#t-setup').onclick = () => go('setup');
+  app.querySelector('#t-team').onclick = () => go('team');
+  app.querySelector('#t-rule').onchange = async e => { await loadRule(e.target.value); go('title'); };
+}
+
+// ================================================================ マイパーティ
+function getTeam() { const t = load('team', null); return Array.from({ length: 6 }, (_, i) => Array.isArray(t) ? cleanSet(t[i]) : null); }
+function renderTeam() {
+  const team = getTeam();
+  const items = team.filter(Boolean).map(s => s.item).filter(Boolean);
+  const dupItems = items.filter((x, i) => items.indexOf(x) !== i);
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between"><h2>マイパーティ（${RULE.teamSize}体）</h2>
+      <span class="muted small">ポケモン名は日本語・英語どちらでも入力可。入力内容は自動保存（ルールごとに別保存）</span></div>
+    ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
+    <div class="grid teamgrid">${team.map((s, i) => teamCard(s, i)).join('')}</div>`;
+  team.forEach((s, i) => bindTeamCard(i));
+}
+// ---- 特化ボタン（能力ポイントと性格をワンタッチで変更）
+const NATURE_BY = { 'atk-spa': 'Adamant', 'spa-atk': 'Modest', 'def-atk': 'Bold', 'def-spa': 'Impish', 'spd-atk': 'Calm', 'spd-spa': 'Careful' };
+const PRESETS = {
+  def: [
+    { id: 'hb', label: 'H+B特化', set: { hp: 32, def: 32, spd: 2 }, up: 'def' },
+    { id: 'hd', label: 'H+D特化', set: { hp: 32, spd: 32, def: 2 }, up: 'spd' },
+    { id: 'h', label: 'Hだけ全振り', set: { hp: 32 } },
+    { id: 'b', label: 'B特化', set: { def: 32 }, up: 'def' },
+    { id: 'd', label: 'D特化', set: { spd: 32 }, up: 'spd' },
+  ],
+  atk: [
+    { id: 'A', label: 'A特化', set: { atk: 32 }, up: 'atk' },
+    { id: 'C', label: 'C特化', set: { spa: 32 }, up: 'spa' },
+    { id: 'a', label: 'A全振り', set: { atk: 32 } },
+    { id: 'c', label: 'C全振り', set: { spa: 32 } },
+    { id: '0', label: '無振り', set: { atk: 0, spa: 0 }, clearNature: true },
+  ],
+};
+const PRESET_STATS = { def: ['hp', 'def', 'spd'], atk: ['atk', 'spa'] };
+function applyPreset(set, group, id) {
+  const p = PRESETS[group].find(x => x.id === id); if (!p) return;
+  const sp = { ...emptySP(), ...set.sp };
+  for (const k of PRESET_STATS[group]) sp[k] = p.set[k] ?? 0;
+  // 合計66を超えたら、もう片方のグループ（少ない順・Hは最後）→素早さの順に削る
+  const cap = RULE.statPoints.total;
+  const order = [...PRESET_STATS[group === 'def' ? 'atk' : 'def']].sort((x, y) => (x === 'hp') - (y === 'hp') || (sp[x] || 0) - (sp[y] || 0)).concat('spe');
+  let over = STATS.reduce((t, k) => t + (sp[k] || 0), 0) - cap;
+  for (const k of order) { if (over <= 0) break; const d = Math.min(sp[k] || 0, over); sp[k] -= d; over -= d; }
+  set.sp = sp;
+  const base = gen.species.get(toID(set.species))?.baseStats || { atk: 100, spa: 100 };
+  if (p.up) {
+    const down = p.up === 'atk' ? 'spa' : p.up === 'spa' ? 'atk' : (base.atk >= base.spa ? 'spa' : 'atk');
+    set.nature = NATURE_BY[`${p.up}-${down}`];
+  } else if (p.clearNature) {
+    // 無振り：攻撃を上げる性格なら無補正に戻す
+    const nat = gen.natures.get(toID(set.nature));
+    if (nat && ['atk', 'spa'].includes(nat.plus) && nat.plus !== nat.minus) set.nature = 'Serious';
+  }
+}
+function presetHTML() {
+  const row = (g, title) => `<div class="presets"><span class="small muted">${title}</span>${PRESETS[g].map(p => `<button type="button" class="ps" data-pg="${g}" data-pid="${p.id}" title="${p.up ? '性格も変更' : '性格はそのまま'}">${esc(p.label)}</button>`).join('')}</div>`;
+  return row('def', '耐久') + row('atk', '攻撃');
+}
+function bindPresets(root, set, commit) {
+  root.querySelectorAll('.ps').forEach(b => b.onclick = () => { applyPreset(set, b.dataset.pg, b.dataset.pid); commit(); });
+}
+function teamCard(s, i) {
+  if (!s) return `<div class="card"><div class="head">${spriteHTML('', '')}<input data-i="${i}" class="t-species" placeholder="${i + 1}体目：クリックして選ぶ／名前の一部を入力"></div></div>`;
+  const st = statsOf(s);
+  const mega = megaForm(s);
+  const stM = mega ? statsOf(s, true) : null;
+  const u = usageById[toID(s.species)];
+  const total = spTotal(s.sp);
+  const natures = [...gen.natures].map(n => n.name);
+  return `<div class="card" data-i="${i}">
+    <div class="head">${spriteHTML(s.species)}
+      <div style="flex:1"><input class="t-species" data-i="${i}" value="${esc(jaSpecies(s.species))}">
+      <div>${typesHTML(s.species)} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
+      <div class="grid" style="gap:4px">
+        <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">よく使われる型</button>
+        <button class="t-clear small danger">外す</button></div>
+    </div>
+    <div class="kv">
+      <label>特性</label><select class="t-ability">${speciesAbilities(s.species).map(a => `<option value="${esc(a)}" ${a === s.ability ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
+      <label>持ち物</label><input class="t-item" value="${esc(s.item ? jaItem(s.item) : 'なし')}">
+      <label>性格</label><select class="t-nature">${natures.map(n => `<option value="${n}" ${n === s.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
+    </div>
+    <label>能力ポイント（ダブルクリックで最大⇔0／合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}、1つ最大${RULE.statPoints.perStat}）</label>
+    <div class="sptable">
+      ${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="t-sp" data-k="${k}" value="${s.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}${stM ? `<div class="muted small">メガ ${stM[k]}</div>` : ''}</div></div>`).join('')}
+    </div>
+    ${presetHTML()}
+    <label>技</label>
+    <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="t-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}（クリックで候補）">`).join('')}</div>
+    ${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（特性 ${esc(jaAbility(Object.values(gen.species.get(toID(mega))?.abilities || {})[0]))}）</div>` : ''}
+  </div>`;
+}
+function bindTeamCard(i) {
+  const team = getTeam();
+  const root = document.querySelector(`.teamgrid > :nth-child(${i + 1})`);
+  const commit = (rerender = true) => { save('team', team); if (rerender) renderTeam(); };
+  attachCombo(root.querySelector('.t-species'), speciesOptions, n => { if (!n) return; team[i] = usageSet(n); commit(); });
+  const s = team[i]; if (!s) return;
+  root.querySelector('.t-usage').onclick = () => { team[i] = usageSet(s.species); commit(); };
+  root.querySelector('.t-clear').onclick = () => { team[i] = null; commit(); };
+  root.querySelector('.t-ability').onchange = e => { s.ability = e.target.value; commit(false); };
+  root.querySelector('.t-nature').onchange = e => { s.nature = e.target.value; commit(); };
+  bindPresets(root, s, () => commit());
+  root.querySelector('.t-item').dataset.allowEmpty = 1; attachCombo(root.querySelector('.t-item'), () => itemOptionsFor(s.species), n => { s.item = n; commit(); });
+  root.querySelectorAll('.t-sp').forEach(inp => inp.onchange = () => { s.sp[inp.dataset.k] = clampSP(s.sp, inp.dataset.k, inp.value); commit(); });
+  // ダブルクリック：32（合計66を超えない範囲で最大）⇔ 0
+  root.querySelectorAll('.t-sp').forEach(inp => inp.ondblclick = () => {
+    const k = inp.dataset.k, cur = s.sp[k] || 0;
+    const others = STATS.reduce((t, x) => t + (x === k ? 0 : (s.sp[x] || 0)), 0);
+    const target = Math.max(0, Math.min(RULE.statPoints.perStat, RULE.statPoints.total - others));
+    s.sp[k] = cur >= target ? 0 : target; commit();
+  });
+  root.querySelectorAll('.t-move').forEach(inp => (inp.dataset.allowEmpty = 1) && attachCombo(inp, () => moveOptionsFor(s.species), n => {
+    const j = +inp.dataset.j, dup = n ? s.moves.findIndex((m, k) => k !== j && m === n) : -1;
+    if (dup >= 0) { s.moves[dup] = s.moves[j]; s.moves[j] = n; commit(); return; } // 同じ技が別の欄にあれば入れ替え
+    s.moves[j] = n; commit(false);
+  }));
+}
+
+// ================================================================ ダメージ計算（単体ツール）
+const CALC_RANK_KEYS = ['atk', 'def', 'spa', 'spd', 'spe'];
+function calcSideDefault(name) { return { ...usageSet(name), mega: false, boosts: zeroBoosts(), status: '', hpPct: 100 }; }
+function getCalc() {
+  const c = load('calc', null);
+  const atk = cleanSet(c?.atk), def = cleanSet(c?.def);
+  if (atk && def) {
+    const side = x => ({ ...x, boosts: { ...zeroBoosts(), ...(x.boosts || {}) }, hpPct: Math.max(1, Math.min(100, parseInt(x.hpPct) || 100)), status: typeof x.status === 'string' ? x.status : '' });
+    const f = c.field && typeof c.field === 'object' ? c.field : {};
+    return { atk: side(atk), def: side(def), field: { weather: '', terrain: '', reflect: false, light: false, veil: false, crit: false, ...f }, extra: Array.isArray(c.extra) ? c.extra.filter(m => typeof m === 'string') : [] };
+  }
+  const top = USAGE.pokemon;
+  return { atk: calcSideDefault(top[0]?.name || 'Garchomp'), def: calcSideDefault(top[1]?.name || 'Primarina'), field: { weather: '', terrain: '', reflect: false, light: false, veil: false, crit: false }, extra: [] };
+}
+const calcSpecies = x => x.mega && megaForm(x) ? megaForm(x) : x.species;
+const calcAbility = x => x.mega && megaForm(x) ? (Object.values(gen.species.get(toID(megaForm(x)))?.abilities || {})[0] || x.ability) : x.ability;
+function calcPoke(x) {
+  const sp = calcSpecies(x);
+  const base = new C.Pokemon(gen, sp, { nature: x.nature, evs: x.sp });
+  const curHP = Math.max(1, Math.floor(base.maxHP() * (x.hpPct ?? 100) / 100));
+  return new C.Pokemon(gen, sp, { nature: x.nature, evs: x.sp, ability: calcAbility(x), item: x.item || undefined, boosts: { ...x.boosts }, status: x.status || '', curHP });
+}
+function calcOne(c, moveName) {
+  try {
+    const a = calcPoke(c.atk), d = calcPoke(c.def);
+    const move = new C.Move(gen, moveName, { ability: a.ability, item: a.item, species: a.name, isCrit: !!c.field.crit });
+    if (move.category === 'Status') return null;
+    const f = c.field;
+    const field = new C.Field({ gameType: 'Singles', weather: f.weather || undefined, terrain: f.terrain || undefined, defenderSide: { isReflect: f.reflect, isLightScreen: f.light, isAuroraVeil: f.veil } });
+    const res = C.calculate(gen, a, d, move, field);
+    const rolls = flatRolls(res.damage).sort((x, y) => x - y);
+    return { move, rolls, min: rolls[0], max: rolls[rolls.length - 1], maxHP: d.maxHP(), curHP: d.curHP(), sash: c.def.item === 'Focus Sash' && (c.def.hpPct ?? 100) >= 100, desc: (() => { try { return res.desc(); } catch { return ''; } })() };
+  } catch (e) { return null; }
+}
+function calcMoveList(c) {
+  const u = usageById[toID(c.atk.species)];
+  const names = [];
+  const add = (n, tag) => { if (n && !names.some(x => x.n === n)) names.push({ n, tag }); };
+  for (const m of u?.moves || []) add(m.name, `${m.pct}%`);
+  for (const n of c.atk.moves || []) add(n, '登録技');
+  for (const n of c.extra || []) add(n, '追加');
+  // 覚える技で一番ダメージが入る技（一覧に無ければ）
+  let best = null, shown = 0;
+  for (const x of names) { const r = calcOne(c, x.n); if (r) shown = Math.max(shown, r.max); }
+  for (const n of learnable(calcSpecies(c.atk)) || learnable(c.atk.species) || []) {
+    if (names.some(x => x.n === n)) continue;
+    const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit'].includes(toID(n))) continue;
+    const r = calcOne(c, n); if (r && r.max > (best?.v ?? shown)) best = { n, v: r.max };
+  }
+  if (best) add(best.n, '最大打点（採用率外）');
+  return names;
+}
+function calcSideHTML(c, role) {
+  const x = c[role], st = (() => { try { return calcPoke(x).stats; } catch { return null; } })();
+  const mega = megaForm(x), total = spTotal(x.sp), u = usageById[toID(x.species)];
+  const natures = [...gen.natures].map(n => n.name);
+  const ranks = []; for (let v = 6; v >= -6; v--) ranks.push(v);
+  const team = getTeam().filter(Boolean), opps = getSetup().opp || [];
+  const chips = (arr, src) => arr.map((s, i) => `<span class="chip" data-load="${role}|${src}|${i}">${spriteHTML(s.species, 'small')}${esc(jaSpecies(s.species))}</span>`).join('');
+  return `<div class="card calcside ${role === 'atk' ? 'mine' : 'opp'}" data-role="${role}">
+    <b style="font-size:15px">${role === 'atk' ? '攻撃側' : '防御側'}</b>
+    ${team.length || opps.length ? `<div class="callrow">
+      ${team.length ? `<div><span class="small muted">マイパーティから</span><div class="chips">${chips(team, 'team')}</div></div>` : ''}
+      ${opps.length ? `<div><span class="small muted">相手の想定から</span><div class="chips">${chips(opps, 'opp')}</div></div>` : ''}</div>` : ''}
+    <div class="head">${spriteHTML(calcSpecies(x))}
+      <div style="flex:1"><input class="c-species" value="${esc(jaSpecies(x.species))}">
+      <div>${typesHTML(calcSpecies(x))} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
+      <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>よく使われる型</button>
+    </div>
+    ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>${x.mega ? '✓ メガシンカ後で計算' : 'メガシンカ前で計算（押すとメガ）'}</span><span class="small">${esc(jaSpecies(mega))}</span></label>` : ''}
+    <div class="kv">
+      <label>特性</label><select class="c-ability">${(x.mega && mega ? [calcAbility(x)] : speciesAbilities(x.species)).map(a => `<option value="${esc(a)}" ${a === calcAbility(x) ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
+      <label>持ち物</label><input class="c-item" value="${esc(x.item ? jaItem(x.item) : 'なし')}">
+      <label>性格</label><select class="c-nature">${natures.map(n => `<option value="${n}" ${n === x.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
+      <label>状態</label><select class="c-status">${Object.entries(STJ_ALL).map(([v, l]) => `<option value="${v}" ${v === (x.status || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label>残りHP</label><div><input type="number" class="c-hp" min="1" max="100" value="${x.hpPct ?? 100}" style="width:64px"> %</div>
+    </div>
+    <label class="small muted">能力ポイント（ダブルクリックで最大⇔0／合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}）</label>
+    <div class="sptable">${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="c-sp" data-k="${k}" value="${x.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}</div></div>`).join('')}</div>
+    ${presetHTML()}
+    <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_S[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>
+  </div>`;
+}
+function renderCalc() {
+  const app = document.getElementById('app');
+  const c = getCalc();
+  const f = c.field;
+  const list = calcMoveList(c);
+  const rows = list.map(({ n, tag }) => ({ n, tag, r: calcOne(c, n) })).filter(x => x.r);
+  const defName = jaSpecies(calcSpecies(c.def));
+  const chk = (k, l) => `<label class="ck"><input type="checkbox" class="c-f" data-k="${k}" ${f[k] ? 'checked' : ''}>${l}</label>`;
+  const sel = (k, opts) => `<select class="c-f" data-k="${k}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${f[k] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  app.innerHTML = `
+  <div class="row" style="justify-content:space-between"><h2>ダメージ計算</h2>
+    <span><button class="mobonly" type="button" onclick="document.getElementById('c-result').scrollIntoView({behavior:'smooth'})">結果へ↓</button> <button id="c-swap" type="button">⇄ 攻防交代</button> <button id="c-reset" type="button">リセット</button></span></div>
+  <div class="calcgrid">${calcSideHTML(c, 'atk')}${calcSideHTML(c, 'def')}</div>
+  <div class="panel" style="margin-top:12px"><div class="ed-row">
+    <label>天候 ${sel('weather', { '': 'なし', Sun: 'はれ', Rain: 'あめ', Sand: 'すなあらし', Snow: 'ゆき' })}</label>
+    <label>フィールド ${sel('terrain', { '': 'なし', Electric: 'エレキ', Grassy: 'グラス', Psychic: 'サイコ', Misty: 'ミスト' })}</label>
+    <span class="small muted">防御側の場：</span>${chk('reflect', 'リフレクター')}${chk('light', 'ひかりのかべ')}${chk('veil', 'オーロラベール')}
+    ${chk('crit', '急所')}
+  </div></div>
+  <div class="panel" id="c-result" style="margin-top:12px;scroll-margin-top:90px">
+    <div class="row" style="justify-content:space-between"><h3>${esc(jaSpecies(calcSpecies(c.atk)))} → ${esc(defName)}（HP ${rows[0]?.r.curHP ?? '-'}/${rows[0]?.r.maxHP ?? '-'}）</h3>
+      <div class="row" style="gap:6px"><input id="c-addmove" placeholder="技を追加（クリックで候補）" style="width:220px"></div></div>
+    <table class="moves calcres"><tr><th>技</th><th>採用率など</th><th class="num">威力</th><th>${esc(defName)}へのダメージ</th><th class="num">確定数</th><th class="num">ダメージ量</th></tr>
+    ${rows.map(({ n, tag, r }) => {
+      const lo = r.min / r.maxHP * 100, hi = r.max / r.maxHP * 100;
+      const ko = koText(r.rolls, r.curHP, r.sash);
+      return `<tr title="${esc(r.desc)}"><td>${typeTag(r.move.type)}${esc(jaMove(n))}${r.move.priority ? `<span class="pill">優先${r.move.priority > 0 ? '+' : ''}${r.move.priority}</span>` : ''}</td>
+        <td class="small muted">${esc(tag)}${c.extra.includes(n) ? ` <a href="#" data-rm="${esc(n)}">×</a>` : ''}</td>
+        <td class="num">${r.move.bp || '-'}</td>
+        <td><div class="dmgbar me"><i style="left:${Math.min(lo, 100)}%;width:${Math.max(0, Math.min(hi, 100) - Math.min(lo, 100))}%;"></i><b style="left:0;width:${Math.min(lo, 100)}%;opacity:.55"></b></div>
+          <span class="small"><b>${Math.round(lo * 10) / 10}〜${Math.round(hi * 10) / 10}%</b></span></td>
+        <td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td>
+        <td class="num small muted">${r.min}〜${r.max}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="muted">攻撃技がありません</td></tr>'}
+    </table>
+    <div class="small muted" style="margin-top:6px">16段階の乱数すべてで計算。確定数は残りHPに対して（きあいのタスキはHP満タン時のみ考慮）。行にカーソルを合わせると計算の内訳（英語）が出ます。</div>
+  </div>`;
+
+  const commit = () => { save('calc', c); renderCalc(); };
+  for (const role of ['atk', 'def']) {
+    const x = c[role], root = app.querySelector(`.calcside[data-role="${role}"]`);
+    attachCombo(root.querySelector('.c-species'), speciesOptions, n => { if (!n) return; c[role] = calcSideDefault(n); commit(); });
+    root.querySelector('.c-usage').onclick = () => { c[role] = calcSideDefault(x.species); commit(); };
+    const mg = root.querySelector('.c-mega'); if (mg) mg.onchange = () => { x.mega = mg.checked; commit(); };
+    root.querySelector('.c-ability').onchange = e => { if (!x.mega) x.ability = e.target.value; commit(); };
+    root.querySelector('.c-nature').onchange = e => { x.nature = e.target.value; commit(); };
+    root.querySelector('.c-status').onchange = e => { x.status = e.target.value; commit(); };
+    root.querySelector('.c-hp').onchange = e => { const v = parseInt(e.target.value); if (!isNaN(v)) x.hpPct = Math.max(1, Math.min(100, v)); commit(); };
+    const it = root.querySelector('.c-item'); it.dataset.allowEmpty = 1; attachCombo(it, () => itemOptionsFor(x.species), n => { x.item = n; if (!megaForm(x)) x.mega = false; commit(); });
+    root.querySelectorAll('.c-sp').forEach(inp => {
+      inp.onchange = () => { x.sp[inp.dataset.k] = clampSP(x.sp, inp.dataset.k, inp.value); commit(); };
+      inp.ondblclick = () => { const k = inp.dataset.k, cur = x.sp[k] || 0; const others = STATS.reduce((t, s2) => t + (s2 === k ? 0 : (x.sp[s2] || 0)), 0); const target = Math.max(0, Math.min(RULE.statPoints.perStat, RULE.statPoints.total - others)); x.sp[k] = cur >= target ? 0 : target; commit(); };
+    });
+    root.querySelectorAll('.c-rank').forEach(s2 => s2.onchange = () => { x.boosts[s2.dataset.k] = +s2.value; commit(); });
+    bindPresets(root, x, commit);
+    root.querySelectorAll('[data-load]').forEach(ch => ch.onclick = () => {
+      const [r, src, i] = ch.dataset.load.split('|');
+      const s = src === 'team' ? getTeam().filter(Boolean)[+i] : getSetup().opp[+i];
+      if (s) { c[r] = { ...clone(s), mega: false, boosts: zeroBoosts(), status: '', hpPct: 100 }; delete c[r].useMega; delete c[r].spreadIdx; delete c[r].pickWhy; commit(); }
+    });
+  }
+  app.querySelectorAll('.c-f').forEach(el => el.onchange = () => { f[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; commit(); });
+  app.querySelector('#c-swap').onclick = () => { [c.atk, c.def] = [c.def, c.atk]; c.extra = []; commit(); };
+  app.querySelector('#c-reset').onclick = () => { localStorage.removeItem(K('calc')); renderCalc(); };
+  const am = app.querySelector('#c-addmove'); am.dataset.allowEmpty = 1;
+  attachCombo(am, () => moveOptionsFor(calcSpecies(c.atk)).filter(o => { const mv = gen.moves.get(toID(o.value)); return mv && mv.category !== 'Status'; }), n => { if (n && !c.extra.includes(n)) { c.extra.push(n); commit(); } });
+  app.querySelectorAll('[data-rm]').forEach(a => a.onclick = e => { e.preventDefault(); c.extra = c.extra.filter(n => n !== a.dataset.rm); commit(); });
+}
+
+// ================================================================ 選出・相手の想定
+function getSetup() {
+  const s = load('setup', null), team = getTeam();
+  const ok = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  return { ...ok,
+    myPick: (Array.isArray(ok.myPick) ? ok.myPick : []).map(p => Number.isInteger(p) ? (team[p] ? p : null) : cleanSet(p)).filter(p => p !== null).slice(0, 3),
+    opp: (Array.isArray(ok.opp) ? ok.opp : []).map(cleanSet).filter(Boolean).slice(0, 3) };
+}
+function renderSetup() {
+  const team = getTeam();
+  const setup = getSetup();
+  // myPick の要素：数値＝マイパーティの番号／オブジェクト＝使用率一覧から選んだ型
+  { const before = setup.myPick.length; setup.myPick = setup.myPick.filter(p => typeof p === 'object' ? p && p.species : team[p]); if (setup.myPick.length !== before) save('setup', setup); }
+  const app = document.getElementById('app');
+  const q = (app.dataset.q || ''), qm = (app.dataset.qm || '');
+  const ranked = USAGE.pokemon;
+  const search = qq => qq ? ranked.filter(u => norm(jaSpecies(u.name)).includes(norm(qq)) || (toID(qq) && toID(u.name).includes(toID(qq)))) : ranked.slice(0, 30);
+  const filtered = search(q), filteredMe = search(qm);
+  const oppIds = setup.opp.map(o => toID(o.species));
+  const myFree = setup.myPick.map((p, k) => typeof p === 'object' ? { p, k } : null).filter(Boolean);
+  const myFreeIds = myFree.map(x => toID(x.p.species));
+  const pickNo = p => setup.myPick.indexOf(p) + 1;
+  const ongoing = getBattle();
+  app.innerHTML = `
+  <div class="row" style="justify-content:space-between"><h2>選出・相手の想定</h2>${ongoing ? '<button class="primary" id="s-back" type="button">▶ 進行中のシミュに戻る</button>' : ''}</div>
+  <div class="grid two">
+    <div class="panel">
+      <h3>こちらの選出（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
+      <div class="small muted">マイパーティから</div>
+      <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}${setup.myPick.includes(i) ? `<b>${pickNo(i)}</b>` : ''} ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
+      <div class="small muted" style="margin-top:8px">使用率一覧から（よく使われる型で入る）</div>
+      <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? '検索結果' : '使用率トップ30'}</span></div>
+      <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${x ? `<b>${x.k + 1}</b>` : ''}${esc(jaSpecies(u.name))}</span>`; }).join('')}</div>
+    </div>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h3>相手の選出の想定（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
+        <button id="s-rand" type="button" title="${setup.opp.length && setup.opp.length < RULE.pickSize ? '選んだポケモンとよく一緒に使われ、弱点を補えるポケモンを入れます' : '使用率トップ30からランダムに選びます'}">🎲 ${setup.opp.length && setup.opp.length < RULE.pickSize ? '相性補完で残りを埋める' : setup.opp.length ? 'ランダムに選び直す' : 'ランダムに選ぶ'}</button></div>
+      <div class="row"><input id="s-q" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(q)}" style="flex:1"><span class="muted small">${q ? '検索結果' : '使用率トップ30'}</span></div>
+      <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
+    </div>
+  </div>
+  ${myFree.length ? `<h3 style="margin-top:16px">こちらの型（一覧から選んだポケモン・初期値は最多の型）</h3>
+  <div class="grid teamgrid">${myFree.map(x => oppCard(x.p, x.k, true)).join('')}</div>` : ''}
+  <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
+  <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
+  <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
+  <div class="muted small">「与」＝こちらの最大打点（${modeLabel()}の値・相手HPに対する%）、「被」＝相手の技で受ける最大ダメージ、「速」＝どちらが先に動くか（素早さ実数値）。メガシンカは考慮しない素の状態</div>
+  ${matrixHTML(team, setup)}
+  <div class="confirm"><button class="primary" id="s-start" ${setup.myPick.length && setup.opp.length ? '' : 'disabled'}>${setup.myPick.length || '?'} vs ${setup.opp.length || '?'} でシミュレーション開始 ▶</button>
+    <button id="s-solve" ${setup.myPick.length && setup.opp.length ? '' : 'disabled'}>🧠 お互い最善手なら？（勝敗予測）</button>${depthSelect()}
+  ${getBattle() ? '<span class="muted small">※開始すると進行中のシミュレーションは上書きされます</span>' : ''}</div>
+  <div id="s-solve-out"></div>`;
+  { const b = app.querySelector('#s-solve'); if (b) b.onclick = () => { b.disabled = true; runSolver(app.querySelector('#s-solve-out'), initialState(team, setup)).finally(() => { b.disabled = false; }); }; }
+
+  app.querySelectorAll('.chip.mine').forEach(c => c.onclick = () => {
+    const i = +c.dataset.i; const k = setup.myPick.indexOf(i);
+    if (k >= 0) setup.myPick.splice(k, 1); else if (setup.myPick.length < RULE.pickSize) setup.myPick.push(i);
+    save('setup', setup); renderSetup();
+  });
+  app.querySelectorAll('.chip[data-mn]').forEach(c => c.onclick = () => {
+    const n = c.dataset.mn; const k = setup.myPick.findIndex(p => typeof p === 'object' && toID(p.species) === toID(n));
+    if (k >= 0) setup.myPick.splice(k, 1); else if (setup.myPick.length < RULE.pickSize) { const st = oppDefaultSet(n); delete st.useMega; setup.myPick.push(st); }
+    save('setup', setup); renderSetup();
+  });
+  app.querySelectorAll('.chip[data-n]').forEach(c => c.onclick = () => {
+    const n = c.dataset.n; const k = setup.opp.findIndex(o => toID(o.species) === toID(n));
+    if (k >= 0) setup.opp.splice(k, 1); else if (setup.opp.length < RULE.pickSize) setup.opp.push(oppDefaultSet(n));
+    save('setup', setup); renderSetup();
+  });
+  for (const [id, key] of [['s-q', 'q'], ['s-qm', 'qm']]) {
+    const qi = app.querySelector('#' + id);
+    const onQ = () => { app.dataset[key] = qi.value; const pos = qi.selectionStart; renderSetup(); const n = document.getElementById(id); n.focus(); n.setSelectionRange(pos, pos); };
+    qi.oninput = e => { if (!e.isComposing) onQ(); };
+    qi.addEventListener('compositionend', onQ);
+  }
+  setup.opp.forEach((o, i) => bindOppCard(setup, i));
+  myFree.forEach(x => bindOppCard(setup, x.k, true));
+  app.querySelector('#s-rand').onclick = () => {
+    const n = setup.opp.length;
+    if (!n || n >= RULE.pickSize) setup.opp = randomPicks(RULE.pickSize);
+    else fillComplement(setup.opp, RULE.pickSize);
+    save('setup', setup); renderSetup();
+  };
+  const sb = app.querySelector('#s-back'); if (sb) sb.onclick = () => go('battle');
+  app.querySelector('#s-start').onclick = async () => {
+    if (getBattle() && !await ask('進行中のシミュレーションを破棄して新しく始めますか？')) return;
+    startBattle(team, setup); go('battle');
+  };
+}
+// ---- 相手選出のランダム／相性補完
+const baseOf = name => gen.species.get(toID(name))?.baseSpecies || name;
+function randomPicks(k) {
+  const pool = USAGE.pokemon.slice(0, 30).map(u => u.name); const out = [];
+  while (out.length < k && pool.length) {
+    const n = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    if (out.some(o => baseOf(o.species) === baseOf(n))) continue;
+    const st = oppDefaultSet(n); st.pickWhy = '使用率トップ30からランダム'; out.push(st);
+  }
+  return out;
+}
+const ALL_TYPES = () => [...gen.types].map(t => t.name).filter(t => t !== '???' && t !== 'Stellar');
+function effAgainst(atkType, species) { const t = gen.types.get(toID(atkType)); let m = 1; for (const x of gen.species.get(toID(species))?.types || []) m *= t?.effectiveness[x] ?? 1; return m; }
+function fillComplement(opp, k) {
+  const top = USAGE.pokemon.slice(0, 40).map(u => u.name);
+  while (opp.length < k) {
+    const picked = opp.map(o => o.species);
+    const mates = new Set(picked.flatMap(p => (usageById[toID(p)]?.teammates || []).slice(0, 15)));
+    const cands = [...new Set([...mates, ...top])].filter(n => usageById[toID(n)] && !picked.some(p => baseOf(p) === baseOf(n)));
+    // チームの弱点：誰かが2倍以上で、誰も半減以下で受けられないタイプ
+    const types = ALL_TYPES();
+    const holes = types.filter(T => picked.some(p => effAgainst(T, p) >= 2) && !picked.some(p => effAgainst(T, p) <= 0.5));
+    const scored = cands.map(n => {
+      let sc = 0; const why = [];
+      for (const p of picked) { const list = usageById[toID(p)]?.teammates || []; const i = list.indexOf(n); if (i >= 0 && i < 15) { sc += (15 - i) / 5; if (i < 6) why.push(`${jaSpecies(p)}とよく一緒に使われる`); } }
+      const covers = holes.filter(T => effAgainst(T, n) <= 0.5); sc += covers.length * 1.5;
+      if (covers.length) why.push(`${covers.map(jaType).join('・')}弱点を補う`);
+      const newWeak = types.filter(T => effAgainst(T, n) >= 2 && picked.some(p => effAgainst(T, p) >= 2)); sc -= newWeak.length * 1.2;
+      const shared = (gen.species.get(toID(n))?.types || []).filter(t => picked.some(p => gen.species.get(toID(p))?.types.includes(t))); sc -= shared.length;
+      sc += (300 - (usageById[toID(n)]?.rank || 300)) / 150;
+      return { n, sc, why };
+    }).sort((a, b) => b.sc - a.sc).slice(0, 5);
+    if (!scored.length) break;
+    // 上位5体から、点数に応じた重みでランダム（毎回少し違う構成になる）
+    const min = Math.min(...scored.map(x => x.sc)); const ws = scored.map(x => x.sc - min + 0.5); let r = Math.random() * ws.reduce((a, b) => a + b, 0);
+    const pick = scored.find((x, i) => (r -= ws[i]) <= 0) || scored[0];
+    const st = oppDefaultSet(pick.n); st.pickWhy = pick.why.length ? pick.why.join('／') : '使用率が高い'; opp.push(st);
+  }
+}
+function oppDefaultSet(name) {
+  const s = usageSet(name);
+  s.moves = (usageById[toID(name)]?.moves || []).map(m => m.name); // 相手は技TOP10を全部候補として持つ
+  s.useMega = !!megaForm(s);
+  s.spreadIdx = 0;
+  return s;
+}
+function oppCard(o, i, mine = false) {
+  const u = usageById[toID(o.species)] || { abilities: [], items: [], natures: [], spreads: [], moves: [] };
+  const st = statsOf(o);
+  const mega = megaForm(o);
+  const opt = (arr, cur, fn) => arr.map(x => `<option value="${esc(x.name)}" ${x.name === cur ? 'selected' : ''}>${esc(fn(x.name))}（${x.pct}%）</option>`).join('');
+  const moveSel = k => `<select class="o-move" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${o.moves[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${o.moves[k] && !u.moves.some(m => m.name === o.moves[k]) ? `<option selected value="${esc(o.moves[k])}">${esc(jaMove(o.moves[k]))}</option>` : ''}</select>`;
+  return `<div class="card ${mine ? 'mine' : ''}" data-${mine ? 'mi' : 'oi'}="${i}">
+    <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${mine ? `${i + 1}番目${i === 0 ? '（先発）' : ''} ` : i === 0 ? '先発想定 ' : ''}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div></div>
+    <div class="kv">
+      <label>特性</label><select class="o-ability">${opt(u.abilities, o.ability, jaAbility)}</select>
+      <label>持ち物</label><select class="o-item">${opt(u.items, o.item, jaItem)}</select>
+      <label>性格</label><select class="o-nature">${opt(u.natures, o.nature, jaNature)}${u.natures.some(x => x.name === o.nature) ? '' : `<option value="${esc(o.nature)}" selected>${esc(jaNature(o.nature))}</option>`}</select>
+      <label>能力P</label><select class="o-spread">${o.spreadIdx === -1 ? `<option value="-1" selected>${STATS.map(x => STAT_S[x] + (o.sp[x] || 0)).join(' ')}（特化ボタン）</option>` : ''}${u.spreads.map((s, k) => `<option value="${k}" ${k === o.spreadIdx ? 'selected' : ''}>${STATS.map(x => STAT_S[x] + s.sp[x]).join(' ')}（${s.pct}%）</option>`).join('')}</select>
+    </div>
+    ${presetHTML()}
+    ${o.pickWhy ? `<div class="small" style="color:var(--accent)">🎲 ${esc(o.pickWhy)}</div>` : ''}
+    <div class="small">実数値 ${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : '-'}</div>
+    ${mine ? `${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（対戦画面で選ぶ）</div>` : ''}
+    <div class="small muted">技候補（採用率順・対戦画面で全部選べる）：${u.moves.map(m => `${esc(jaMove(m.name))}${m.pct}%`).join('、')}</div>` : `${mega ? `<label class="small"><input type="checkbox" class="o-mega" ${o.useMega ? 'checked' : ''}> メガシンカしてくる想定（${esc(jaSpecies(mega))}）</label>` : ''}
+    <div class="small muted">技候補（採用率順）：${u.moves.map(m => `${esc(jaMove(m.name))}${m.pct}%`).join('、')}</div>`}
+  </div>`;
+}
+function bindOppCard(setup, i, mine = false) {
+  const root = document.querySelector(`[data-${mine ? 'mi' : 'oi'}="${i}"]`); const o = mine ? setup.myPick[i] : setup.opp[i];
+  root.querySelectorAll('.o-move').forEach(sel => sel.onchange = () => { o.moves[+sel.dataset.k] = sel.value; save('setup', setup); renderSetup(); });
+  const u = usageById[toID(o.species)];
+  const commit = () => { save('setup', setup); renderSetup(); };
+  root.querySelector('.o-ability').onchange = e => { o.ability = e.target.value; commit(); };
+  root.querySelector('.o-item').onchange = e => { o.item = e.target.value; o.useMega = !!megaForm(o); commit(); };
+  root.querySelector('.o-nature').onchange = e => { o.nature = e.target.value; commit(); };
+  root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
+  bindPresets(root, o, () => { o.spreadIdx = -1; commit(); });
+  const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
+}
+function matrixHTML(team, setup) {
+  const mine = [...team.filter(Boolean), ...setup.myPick.filter(p => typeof p === 'object')];
+  if (!setup.opp.length || !mine.length) return '<div class="muted small">（相手を選ぶと表示）</div>';
+  const st = newState(mine, setup.opp.map(o => ({ ...o })));
+  let h = `<table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br>${esc(jaSpecies(o.species))}</th>`).join('')}</tr>`;
+  st.sides.me.team.forEach((me, i) => {
+    h += `<tr><th style="text-align:left">${spriteHTML(me.set.species, 'small')} ${esc(jaSpecies(me.set.species))}</th>`;
+    st.sides.opp.team.forEach(op => {
+      const give = bestHit(st, 'me', me, op); const take = bestHit(st, 'opp', op, me);
+      const ms = speedOf(st, 'me', me), os = speedOf(st, 'opp', op);
+      const fast = ms > os ? '◯' : ms === os ? '同速' : '×';
+      const cls = give.pct >= 100 && (fast === '◯' || take.pct < 100) ? 'good' : take.pct >= 100 && fast !== '◯' ? 'bad' : '';
+      h += `<td class="${cls}">与 <b>${give.pct}%</b> ${esc(jaMove(give.move))}<br>被 <b>${take.pct}%</b> ${esc(jaMove(take.move))}<br>速 ${fast}（${ms} vs ${os}）</td>`;
+    });
+    h += '</tr>';
+  });
+  return h + '</table>';
+}
+function bestHit(st, side, atk, def) {
+  let best = { pct: 0, move: '' };
+  for (const mv of atk.set.moves.filter(Boolean)) {
+    const r = damageInfo(st, side, atk, def, mv);
+    if (r && r.value / def.maxHP * 100 > best.pct) best = { pct: Math.round(r.value / def.maxHP * 1000) / 10, move: mv };
+  }
+  return best;
+}
+
+// ================================================================ 対戦エンジン
+const other = s => s === 'me' ? 'opp' : 'me';
+const clone = o => JSON.parse(JSON.stringify(o));
+const sideJa = s => s === 'me' ? 'こちら' : '相手';
+const zeroBoosts = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0 });
+
+function makeMon(set) {
+  const p = new C.Pokemon(gen, set.species, { nature: set.nature, evs: set.sp, ability: set.ability, item: set.item });
+  return { set, maxHP: p.maxHP(), hp: p.maxHP(), boosts: zeroBoosts(), status: '', toxN: 0, sleep: 0, mega: false, fainted: false, itemGone: false, disguise: set.ability === 'Disguise' };
+}
+function newState(myTeam, oppTeam) {
+  return {
+    turn: 0, label: '開始',
+    field: { weather: '', weatherT: 0, terrain: '', terrainT: 0, trickRoom: 0 },
+    sides: {
+      me: { team: myTeam.map(makeMon), active: 0, sr: false, spikes: 0, reflect: 0, lightscreen: 0, auroraveil: 0, tailwind: 0 },
+      opp: { team: oppTeam.map(makeMon), active: 0, sr: false, spikes: 0, reflect: 0, lightscreen: 0, auroraveil: 0, tailwind: 0 },
+    },
+    megaUsed: { me: false, opp: false }, pending: null, over: null, log: [],
+  };
+}
+function initialState(team, setup) {
+  const my = setup.myPick.map(p => typeof p === 'object' ? { ...clone(p), fixed: false } : { ...clone(team[p]), fixed: true });
+  const opp = setup.opp.map(o => clone(o));
+  const s = newState(my, opp);
+  s.log.push(`バトル開始！ ${jaSpecies(my[0].species)} vs ${jaSpecies(opp[0].species)}`);
+  onEntry(s, 'me'); onEntry(s, 'opp');
+  return s;
+}
+function startBattle(team, setup) { save('battle', { history: [initialState(team, setup)], cur: 0, plan: {} }); }
+
+// ================================================================ 最善手読み（お互いが最善を選び続けたときの勝敗予測）
+// 考え方：毎ターン、こちらと相手の全行動の組み合わせ（技4つ＋交代）を総当たりして N ターン先まで読み、
+// 「お互い同時に選ぶ」ゲームとして均衡（相手に読まれても損しない混ぜ方）を求め、一番比重の高い手を採用して1ターン進める。
+// ダメージは選択中の計算モード（中央値／不運）で固定、急所・命中ミス・追加効果は無し＝シミュと同じ前提。
+function solverActions(s, side) {
+  const sd = s.sides[side];
+  const bench = sd.team.map((m, i) => (!m.fainted && i !== sd.active) ? { type: 'switch', to: i } : null).filter(Boolean);
+  if (s.pending) return s.pending[side] ? bench : [{ type: 'none' }];
+  const mon = active(s, side);
+  const mega = canMega(s, side) && (side === 'me' || mon.set.useMega !== false);
+  const used = s.ppUsed?.[side]?.[sd.active] || {};
+  const moves = mon.set.moves.filter(Boolean).slice(0, 4).filter(m => (used[m] || 0) < movePP(m));
+  if (!moves.length) moves.push('Struggle');   // PP切れ：わるあがき
+  return [...moves.map(m => ({ type: 'move', move: m, mega })), ...bench];
+}
+const movePP = m => toID(m) === 'struggle' ? Infinity : (AUTO.pp?.[toID(m)] ?? 16);
+// 行動を1手進める（PPの消費も記録）
+function solverStep(s, acts) {
+  const n = resolve1(s, acts);
+  n.ppUsed = clone(s.ppUsed || { me: {}, opp: {} });
+  for (const side of ['me', 'opp']) {
+    const a = acts[side]; if (s.pending || a.type !== 'move') continue;
+    const idx = s.sides[side].active, u = n.ppUsed[side][idx] || (n.ppUsed[side][idx] = {});
+    u[a.move] = (u[a.move] || 0) + 1;
+  }
+  return n;
+}
+const solveKey = s => JSON.stringify([s.sides, s.field, s.pending, s.megaUsed, s.ppUsed, s.over]);
+function evalState(s) {
+  if (s.over) return s.over === 'me' ? 1000 - s.turn : s.over === 'opp' ? -1000 + s.turn : 0;
+  const hp = side => s.sides[side].team.reduce((t, m) => t + (m.fainted ? 0 : m.hp / m.maxHP), 0);
+  return (hp('me') - hp('opp')) * 100 + (alive(s, 'me') - alive(s, 'opp')) * 150;
+}
+// 同時手番の行列ゲーム：仮想プレイ（fictitious play）で混合戦略の近似均衡を求める
+function matrixGame(M) {
+  const n = M.length, m = M[0].length;
+  if (n === 1 || m === 1) {
+    if (n === 1 && m === 1) return { v: M[0][0], a: [1], b: [1] };
+    if (n === 1) { let j = 0; M[0].forEach((x, k) => { if (x < M[0][j]) j = k; }); return { v: M[0][j], a: [1], b: M[0].map((_, k) => +(k === j)) }; }
+    let i = 0; M.forEach((r, k) => { if (r[0] > M[i][0]) i = k; }); return { v: M[i][0], a: M.map((_, k) => +(k === i)), b: [1] };
+  }
+  const ca = Array(n).fill(0), cb = Array(m).fill(0), ra = Array(n).fill(0), rb = Array(m).fill(0);
+  let i = 0, j = 0; const T = 300;
+  for (let t = 0; t < T; t++) {
+    ca[i]++; cb[j]++;
+    for (let k = 0; k < n; k++) ra[k] += M[k][j];
+    for (let k = 0; k < m; k++) rb[k] += M[i][k];
+    i = ra.indexOf(Math.max(...ra)); j = rb.indexOf(Math.min(...rb));
+  }
+  const a = ca.map(x => x / T), b = cb.map(x => x / T);
+  let v = 0; for (let x = 0; x < n; x++) for (let y = 0; y < m; y++) v += a[x] * b[y] * M[x][y];
+  return { v, a, b };
+}
+function solveNode(s, depth, memo) {
+  if (s.over || depth <= 0) return { v: evalState(s) };
+  const key = depth + '|' + solveKey(s);
+  if (memo.has(key)) return memo.get(key);
+  const A = solverActions(s, 'me'), B = solverActions(s, 'opp');
+  const M = A.map(a => B.map(b => solveNode(solverStep(s, { me: a, opp: b }), s.pending ? depth : depth - 1, memo).v));
+  const r = { ...matrixGame(M), A, B, M };
+  memo.set(key, r);
+  return r;
+}
+const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガ→' : ''}${jaMove(a.move)}` : a.type === 'switch' ? `交代→${jaSpecies(s.sides[side].team[a.to].set.species)}` : '—';
+let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
+const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
+  <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先まで読む・数秒）</option>
+  <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
+async function solveGame(s0, depth, onProgress) {
+  let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
+  const line = [{ state: s, acts: null }];
+  for (let step = 0; step < 150 && !s.over; step++) {
+    const memo = new Map();
+    const r = solveNode(s, depth, memo);
+    const pick = (p, acts) => acts[p.indexOf(Math.max(...p))];
+    const acts = { me: pick(r.a, r.A), opp: pick(r.b, r.B) };
+    const mix = side => { const p = side === 'me' ? r.a : r.b, L = side === 'me' ? r.A : r.B; return L.map((x, k) => [x, p[k]]).filter(x => x[1] >= 0.15).sort((x, y) => y[1] - x[1]); };
+    const note = { me: mix('me'), opp: mix('opp'), v: r.v };
+    const next = solverStep(s, acts);
+    line.push({ state: next, acts, note, from: s });
+    s = next;
+    onProgress?.(step + 1, s);
+    await new Promise(res => setTimeout(res, 0));
+  }
+  return { line, final: s };
+}
+function solveResultHTML(res) {
+  const f = res.final;
+  const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
+  const hpTxt = (s, side) => s.sides[side].team.map(m => m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100)).join(' / ');
+  const names = side => res.line[0].state.sides[side].team.map(m => jaSpecies(m.set.species)).join(' / ');
+  const rows = res.line.slice(1).map(x => {
+    const alt = side => x.note[side].length > 1 ? `<div class="small muted">迷い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
+    return `<tr><td class="small">${esc(x.state.label)}</td><td>${esc(actJa(x.from, 'me', x.acts.me))}${alt('me')}</td><td>${esc(actJa(x.from, 'opp', x.acts.opp))}${alt('opp')}</td>
+      <td class="small" style="white-space:nowrap">こ ${esc(hpTxt(x.state, 'me'))}<br><span class="muted">相 ${esc(hpTxt(x.state, 'opp'))}</span></td></tr>`;
+  }).join('');
+  return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
+    <table class="moves solve"><tr><th>手順</th><th>こちら</th><th>相手</th><th>行動後のHP%</th></tr>${rows}</table>
+    <div class="small muted">HP%の並び … こちら：${esc(names('me'))}　相手：${esc(names('opp'))}（×＝ひんし）</div>
+    <div class="small muted" style="margin-top:6px">前提：${esc(modeLabel())}・急所／命中ミス／追加効果なし・同速はこちら先攻・相手の型は想定どおり・PPはチャンピオンズの規則（基本PPは最大20、PP＝(基本PP÷5＋1)×4）で消費・切れたらわるあがき・毎ターン${SOLVE_DEPTH}ターン先まで総当たりで読む近似。
+      「迷い」は、相手に読まれないよう混ぜるべき手とその比率（15%以上のみ表示）。表は比率が一番高い手を採用した流れ。</div>
+    <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
+}
+// ボタンから呼ぶ：結果を el に表示
+async function runSolver(el, s0, before = null) {
+  SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
+  el.innerHTML = `<div class="muted">計算中…（お互いの全行動を${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
+  const t0 = performance.now();
+  const res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; });
+  el.innerHTML = solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
+  el.querySelector('#solve-load').onclick = async () => {
+    if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
+    // before＝シミュ途中から読んだ場合、その局面までの履歴と選択を前に付ける
+    const hist = before ? before.history.slice(0, before.cur) : [], plan = {};
+    if (before) for (let i = 0; i < before.cur; i++) if (before.plan[i]) plan[i] = before.plan[i];
+    res.line.slice(0, -1).forEach((x, i) => { plan[hist.length + i] = clone(res.line[i + 1].acts); });
+    save('battle', { history: [...hist, ...res.line.map(x => x.state)], cur: hist.length, plan });
+    go('battle');
+  };
+}
+const active = (s, side) => s.sides[side].team[s.sides[side].active];
+const monName = (s, side, mon) => `${sideJa(side)}の${jaSpecies(curSpecies(mon))}`;
+const curSpecies = mon => mon.mega && megaForm(mon.set) ? megaForm(mon.set) : mon.set.species;
+function curAbility(mon) {
+  if (mon.mega && megaForm(mon.set)) return Object.values(gen.species.get(toID(megaForm(mon.set)))?.abilities || {})[0] || mon.set.ability;
+  return mon.set.ability;
+}
+const curItem = mon => mon.itemGone ? '' : mon.set.item;
+const curTypes = mon => gen.species.get(toID(curSpecies(mon)))?.types || [];
+
+function calcMon(s, side, mon) {
+  const opts = {
+    nature: mon.set.nature, evs: mon.set.sp, ability: curAbility(mon), item: curItem(mon) || undefined,
+    boosts: { ...mon.boosts }, curHP: mon.hp, status: mon.status || '',
+    alliesFainted: s.sides[side].team.filter(m => m.fainted).length,
+  };
+  return new C.Pokemon(gen, curSpecies(mon), opts);
+}
+function makeField(s, atkSide) {
+  const sideOpts = x => ({ isReflect: x.reflect > 0, isLightScreen: x.lightscreen > 0, isAuroraVeil: x.auroraveil > 0, isTailwind: x.tailwind > 0, isSR: x.sr });
+  return new C.Field({
+    gameType: 'Singles', weather: s.field.weather || undefined, terrain: s.field.terrain || undefined,
+    attackerSide: sideOpts(s.sides[atkSide]), defenderSide: sideOpts(s.sides[other(atkSide)]),
+  });
+}
+function flatRolls(d) {
+  if (typeof d === 'number') return Array(16).fill(d);
+  if (Array.isArray(d[0])) { const n = d[0].length; return Array.from({ length: n }, (_, i) => d.reduce((t, a) => t + a[i], 0)); }
+  return d.slice();
+}
+// モード別の採用値：不運モード＝自分の攻撃は最低乱数・相手の攻撃は最高乱数／中央値モード＝両方中央値
+function pickRoll(rolls, atkSide) {
+  const r = [...rolls].sort((a, b) => a - b);
+  if (mode === 'worst') return atkSide === 'me' ? r[0] : r[r.length - 1];
+  const n = r.length; return Math.floor((r[Math.floor((n - 1) / 2)] + r[Math.ceil((n - 1) / 2)]) / 2);
+}
+const modeLabel = () => mode === 'worst' ? '不運モード（自分=最低乱数／相手=最高乱数）' : '中央値モード（両者とも乱数の中央値）';
+function damageInfo(s, atkSide, atk, def, moveName) {
+  try {
+    const a = calcMon(s, atkSide, atk), d = calcMon(s, other(atkSide), def);
+    const move = new C.Move(gen, moveName, { ability: a.ability, item: a.item, species: a.name });
+    if (move.category === 'Status') return { move, status: true, rolls: [0], value: 0, min: 0, max: 0 };
+    const res = C.calculate(gen, a, d, move, makeField(s, atkSide));
+    let rolls = flatRolls(res.damage);
+    let note = '';
+    if (def.disguise && rolls[rolls.length - 1] > 0 && !moveIgnoresAbility(atk)) { rolls = rolls.map(() => Math.floor(def.maxHP / 8)); note = 'ばけのかわ'; }
+    const sorted = [...rolls].sort((x, y) => x - y);
+    return { move, rolls, value: pickRoll(rolls, atkSide), min: sorted[0], max: sorted[sorted.length - 1], note };
+  } catch (e) { return null; }
+}
+const moveIgnoresAbility = mon => ['Mold Breaker', 'Teravolt', 'Turboblaze'].includes(curAbility(mon));
+function koText(rolls, hp, sash) {
+  const max = Math.max(...rolls), min = Math.min(...rolls);
+  if (max <= 0) return '—';
+  const n = rolls.length;
+  const one = rolls.filter(r => r >= hp).length;
+  if (one === n && !sash) return '確定1発';
+  if (one > 0 && !sash) return `乱数1発(${Math.round(one / n * 1000) / 10}%)`;
+  let two = 0; for (const a of rolls) for (const b of rolls) if (a + b >= hp) two++;
+  if (two === n * n) return sash && one ? '確定2発（タスキ）' : '確定2発';
+  if (two > 0) return `乱数2発(${Math.round(two / (n * n) * 1000) / 10}%)`;
+  const lo = Math.ceil(hp / max), hi = Math.ceil(hp / min);
+  return lo === hi ? `確定${lo}発` : `乱数${lo}〜${hi}発`;
+}
+
+// 素早さ
+const boostMult = b => b >= 0 ? (2 + b) / 2 : 2 / (2 - b);
+function speedOf(s, side, mon) {
+  let v;
+  try { v = calcMon(s, side, mon).stats.spe; } catch { return 0; }
+  v = Math.floor(v * boostMult(mon.boosts.spe));
+  const ab = curAbility(mon), it = curItem(mon), w = s.field.weather;
+  if (it === 'Choice Scarf') v = Math.floor(v * 1.5);
+  if (it === 'Iron Ball') v = Math.floor(v * 0.5);
+  if ((ab === 'Swift Swim' && w === 'Rain') || (ab === 'Chlorophyll' && w === 'Sun') || (ab === 'Sand Rush' && w === 'Sand') || (ab === 'Slush Rush' && w === 'Snow') || (ab === 'Surge Surfer' && s.field.terrain === 'Electric')) v *= 2;
+  if (s.sides[side].tailwind > 0) v *= 2;
+  if (mon.status === 'par' && ab !== 'Quick Feet') v = Math.floor(v * 0.5);
+  return v;
+}
+function priorityOf(s, side, mon, moveName) {
+  const mv = new C.Move(gen, moveName);
+  let p = mv.priority || 0;
+  if (curAbility(mon) === 'Prankster' && mv.category === 'Status') p += 1;
+  if (curAbility(mon) === 'Gale Wings' && mv.type === 'Flying' && mon.hp === mon.maxHP) p += 1;
+  if (toID(moveName) === 'grassyglide' && s.field.terrain === 'Grassy') p += 1;
+  if (curAbility(mon) === 'Triage' && mv.drain) p += 3;
+  return p;
+}
+
+// 技の追加効果（主要なもののみ）
+const PROTECT = new Set(['protect', 'detect', 'kingsshield', 'spikyshield', 'banefulbunker', 'silktrap', 'burningbulwark', 'obstruct']);
+const SETUP = { swordsdance: { atk: 2 }, dragondance: { atk: 1, spe: 1 }, nastyplot: { spa: 2 }, calmmind: { spa: 1, spd: 1 }, quiverdance: { spa: 1, spd: 1, spe: 1 }, bulkup: { atk: 1, def: 1 }, irondefense: { def: 2 }, acidarmor: { def: 2 }, amnesia: { spd: 2 }, shellsmash: { atk: 2, spa: 2, spe: 2, def: -1, spd: -1 }, agility: { spe: 2 }, rockpolish: { spe: 2 }, autotomize: { spe: 2 }, coil: { atk: 1, def: 1 }, workup: { atk: 1, spa: 1 }, growth: { atk: 1, spa: 1 }, cosmicpower: { def: 1, spd: 1 }, victorydance: { atk: 1, def: 1, spe: 1 }, tidyup: { atk: 1, spe: 1 }, curse: { atk: 1, def: 1, spe: -1 }, shiftgear: { spe: 2, atk: 1 }, tailglow: { spa: 3 }, cottonguard: { def: 3 }, howl: { atk: 1 }, meditate: { atk: 1 }, sharpen: { atk: 1 }, honeclaws: { atk: 1 }, takeheart: { spa: 1, spd: 1 }, filletaway: { atk: 2, spa: 2, spe: 2 }, bellydrum: { atk: 6 } };
+const RECOVER = new Set(['recover', 'roost', 'slackoff', 'softboiled', 'moonlight', 'morningsun', 'synthesis', 'shoreup', 'milkdrink', 'healorder', 'junglehealing', 'lunarblessing']);
+const SELF_AFTER = { dracometeor: { spa: -2 }, overheat: { spa: -2 }, leafstorm: { spa: -2 }, fleurcannon: { spa: -2 }, psychoboost: { spa: -2 }, makeitrain: { spa: -1 }, closecombat: { def: -1, spd: -1 }, superpower: { atk: -1, def: -1 }, armorcannon: { def: -1, spd: -1 }, headlongrush: { def: -1, spd: -1 }, vcreate: { def: -1, spd: -1, spe: -1 }, hammerarm: { spe: -1 }, icehammer: { spe: -1 }, spinout: { spe: -2 }, dragonascent: { def: -1, spd: -1 }, clangingscales: { def: -1 }, flamecharge: { spe: 1 }, trailblaze: { spe: 1 }, rapidspin: { spe: 1 }, aquastep: { spe: 1 }, torchsong: { spa: 1 }, poweruppunch: { atk: 1 }, esperwing: { spe: 1 }, scaleshot: { def: -1, spe: 1 } };
+const FOE_AFTER = { icywind: { spe: -1 }, electroweb: { spe: -1 }, snarl: { spa: -1 }, strugglebug: { spa: -1 }, mudshot: { spe: -1 }, rocktomb: { spe: -1 }, bulldoze: { spe: -1 }, lunge: { atk: -1 }, breakingswipe: { atk: -1 }, tropkick: { atk: -1 }, spiritbreak: { spa: -1 }, skittersmack: { spa: -1 }, firelash: { def: -1 }, thunderouskick: { def: -1 }, acidspray: { spd: -2 }, mysticalfire: { spa: -1 }, chillingwater: { atk: -1 }, pounce: { spe: -1 }, lowsweep: { spe: -1 }, bitterchill: {} };
+const FOE_STATUS_DROP = { charm: { atk: -2 }, featherdance: { atk: -2 }, screech: { def: -2 }, faketears: { spd: -2 }, metalsound: { spd: -2 }, scaryface: { spe: -2 }, partingshot: { atk: -1, spa: -1 }, nobleroar: { atk: -1, spa: -1 }, tickle: { atk: -1, def: -1 }, eerieimpulse: { spa: -2 }, captivate: {}, growl: { atk: -1 } };
+const INFLICT = { willowisp: 'brn', thunderwave: 'par', toxic: 'tox', spore: 'slp', sleeppowder: 'slp', hypnosis: 'slp', glare: 'par', stunspore: 'par', poisonpowder: 'psn', darkvoid: 'slp', lovelykiss: 'slp', sing: 'slp' };
+const INFLICT_HIT = { nuzzle: 'par', zapcannon: 'par', inferno: 'brn', mortalspin: 'psn', direclaw: '' };
+const PIVOT = new Set(['uturn', 'voltswitch', 'flipturn', 'partingshot', 'teleport', 'chillyreception', 'shedtail']);
+const WEATHER_MOVE = { sunnyday: 'Sun', raindance: 'Rain', sandstorm: 'Sand', snowscape: 'Snow', chillyreception: 'Snow' };
+const WEATHER_ROCK = { Sun: 'Heat Rock', Rain: 'Damp Rock', Sand: 'Smooth Rock', Snow: 'Icy Rock' };
+const TERRAIN_MOVE = { electricterrain: 'Electric', grassyterrain: 'Grassy', psychicterrain: 'Psychic', mistyterrain: 'Misty' };
+const WEATHER_AB = { Drought: 'Sun', Drizzle: 'Rain', 'Sand Stream': 'Sand', 'Snow Warning': 'Snow', 'Orichalcum Pulse': 'Sun', 'Mega Sol': 'Sun' };
+const TERRAIN_AB = { 'Electric Surge': 'Electric', 'Grassy Surge': 'Grassy', 'Psychic Surge': 'Psychic', 'Misty Surge': 'Misty', 'Hadron Engine': 'Electric' };
+const WEATHER_JA = { Sun: 'にほんばれ', Rain: 'あめ', Sand: 'すなあらし', Snow: 'ゆき' };
+const TERRAIN_JA = { Electric: 'エレキフィールド', Grassy: 'グラスフィールド', Psychic: 'サイコフィールド', Misty: 'ミストフィールド' };
+const INTIMIDATE_IMMUNE = new Set(['Clear Body', 'Inner Focus', 'Oblivious', 'Own Tempo', 'Scrappy', 'Hyper Cutter', 'Full Metal Body', 'White Smoke', 'Mirror Armor', 'Guard Dog']);
+
+function applyBoosts(s, side, mon, b, by = '') {
+  const parts = [];
+  for (const [k, v] of Object.entries(b)) {
+    if (!v) continue;
+    let d = v;
+    if (curAbility(mon) === 'Contrary') d = -d;
+    if (d < 0 && by === 'foe' && ['Clear Body', 'White Smoke', 'Full Metal Body'].includes(curAbility(mon))) continue;
+    const before = mon.boosts[k];
+    mon.boosts[k] = k === 'atk' && v === 6 ? 6 : Math.max(-6, Math.min(6, before + d));
+    if (mon.boosts[k] !== before) parts.push(`${STAT_JA[k]}${mon.boosts[k] > before ? '↑' : '↓'}${Math.abs(mon.boosts[k] - before)}`);
+    if (d < 0 && by === 'foe') {
+      if (curAbility(mon) === 'Defiant') { mon.boosts.atk = Math.min(6, mon.boosts.atk + 2); parts.push('まけんき:こうげき↑2'); }
+      if (curAbility(mon) === 'Competitive') { mon.boosts.spa = Math.min(6, mon.boosts.spa + 2); parts.push('かちき:とくこう↑2'); }
+    }
+  }
+  if (parts.length) s.log.push(`  ${monName(s, side, mon)}：${parts.join(' ')}`);
+}
+function heal(s, side, mon, amt, why) {
+  if (mon.fainted || amt <= 0 || mon.hp >= mon.maxHP) return;
+  const before = mon.hp; mon.hp = Math.min(mon.maxHP, mon.hp + amt);
+  s.log.push(`  ${monName(s, side, mon)}は${why}で${mon.hp - before}回復（${mon.hp}/${mon.maxHP}）`);
+}
+function hurt(s, side, mon, amt, why) {
+  if (mon.fainted || amt <= 0) return;
+  if (curAbility(mon) === 'Magic Guard') return;
+  mon.hp = Math.max(0, mon.hp - amt);
+  s.log.push(`  ${monName(s, side, mon)}は${why}で${amt}ダメージ（${mon.hp}/${mon.maxHP}）`);
+  checkFaint(s, side, mon);
+}
+function checkFaint(s, side, mon) {
+  if (mon.hp <= 0 && !mon.fainted) { mon.fainted = true; mon.hp = 0; s.log.push(`  ▼ ${monName(s, side, mon)}はたおれた！`); }
+}
+function canInflict(mon, st, moveId) {
+  if (mon.status || mon.fainted) return false;
+  const t = curTypes(mon);
+  if (st === 'brn' && t.includes('Fire')) return false;
+  if (st === 'par' && (t.includes('Electric') || (moveId === 'thunderwave' && t.includes('Ground')))) return false;
+  if ((st === 'psn' || st === 'tox') && (t.includes('Poison') || t.includes('Steel'))) return false;
+  if (st === 'slp' && ['spore', 'sleeppowder', 'stunspore', 'poisonpowder'].includes(moveId) && t.includes('Grass')) return false;
+  if (st === 'slp' && ['Insomnia', 'Vital Spirit', 'Sweet Veil'].includes(curAbility(mon))) return false;
+  if (st === 'brn' && ['Water Veil', 'Water Bubble', 'Thermal Exchange'].includes(curAbility(mon))) return false;
+  if (st === 'par' && curAbility(mon) === 'Limber') return false;
+  if ((st === 'psn' || st === 'tox') && curAbility(mon) === 'Immunity') return false;
+  if (curAbility(mon) === 'Purifying Salt' || curAbility(mon) === 'Comatose') return false;
+  return true;
+}
+function setStatus(s, side, mon, st) {
+  mon.status = st; if (st === 'tox') mon.toxN = 1; if (st === 'slp') mon.sleep = 2;
+  const J = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: 'ねむり（2ターン動けない想定）' };
+  s.log.push(`  ${monName(s, side, mon)}は${J[st]}状態になった`);
+}
+
+function onEntry(s, side) {
+  const mon = active(s, side), sd = s.sides[side], foe = active(s, other(side));
+  if (!mon || mon.fainted) return;
+  // ステルスロック・まきびし
+  if (sd.sr && curItem(mon) !== 'Heavy-Duty Boots') {
+    const eff = gen.types.get(toID('Rock'));
+    let m = 1; for (const t of curTypes(mon)) m *= eff.effectiveness[t] ?? 1;
+    hurt(s, side, mon, Math.floor(mon.maxHP * m / 8), 'ステルスロック');
+  }
+  const grounded = !curTypes(mon).includes('Flying') && curAbility(mon) !== 'Levitate' && curItem(mon) !== 'Air Balloon';
+  if (sd.spikes && grounded && curItem(mon) !== 'Heavy-Duty Boots') hurt(s, side, mon, Math.floor(mon.maxHP / [0, 8, 6, 4][sd.spikes]), 'まきびし');
+  entryAbility(s, side, mon, foe);
+}
+function entryAbility(s, side, mon, foe) {
+  if (mon.fainted) return;
+  const ab = curAbility(mon);
+  if (ab === 'Intimidate' && foe && !foe.fainted) {
+    s.log.push(`  ${monName(s, side, mon)}のいかく！`);
+    if (INTIMIDATE_IMMUNE.has(curAbility(foe))) s.log.push(`  ${monName(s, other(side), foe)}には効かない`);
+    else applyBoosts(s, other(side), foe, { atk: -1 }, 'foe');
+  }
+  if (WEATHER_AB[ab]) { const w = WEATHER_AB[ab]; s.field.weather = w; s.field.weatherT = curItem(mon) === WEATHER_ROCK[w] ? 8 : 5; s.log.push(`  ${jaAbility(ab)}で天気が${WEATHER_JA[w]}になった`); }
+  if (TERRAIN_AB[ab]) { const t = TERRAIN_AB[ab]; s.field.terrain = t; s.field.terrainT = curItem(mon) === 'Terrain Extender' ? 8 : 5; s.log.push(`  ${jaAbility(ab)}で${TERRAIN_JA[t]}になった`); }
+}
+function doSwitch(s, side, to) {
+  const sd = s.sides[side]; const out = active(s, side);
+  if (out) { out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; }
+  if (out && !out.fainted) {
+    if (sd.passBoosts) { sd.passBoostsFrom = { ...out.boosts }; }
+    out.boosts = zeroBoosts(); if (out.status === 'tox') out.toxN = 1;
+    if (curAbility(out) === 'Regenerator') { out.hp = Math.min(out.maxHP, out.hp + Math.floor(out.maxHP / 3)); }
+    if (curAbility(out) === 'Natural Cure') out.status = '';
+  }
+  sd.active = to; sd.stayed = false;
+  s.log.push(`${sideJa(side)}は${jaSpecies(curSpecies(active(s, side)))}をくりだした`);
+  if (sd.passBoosts && sd.passBoostsFrom) { active(s, side).boosts = sd.passBoostsFrom; s.log.push('  バトンタッチで能力変化を引き継いだ'); }
+  sd.passBoosts = false; sd.passBoostsFrom = null;
+  onEntry(s, side);
+}
+function doMega(s, side) {
+  const mon = active(s, side);
+  mon.mega = true; s.megaUsed[side] = true;
+  s.log.push(`${monName(s, side, mon)}にメガシンカした！（特性：${jaAbility(curAbility(mon))}）`);
+  entryAbility(s, side, mon, active(s, other(side)));
+}
+const canMega = (s, side) => { const m = active(s, side); return m && !m.mega && !s.megaUsed[side] && !!megaForm(m.set) && !m.itemGone; };
+
+function runMove(s, side, moveName, flags) {
+  const foe = other(side); const atk = active(s, side), def = active(s, foe);
+  if (atk.fainted) return;
+  if (!moveName) moveName = 'Struggle';
+  let id = toID(moveName);
+  if (atk.status === 'slp') {
+    if (atk.sleep > 0) { atk.sleep--; s.log.push(`${monName(s, side, atk)}はぐうぐう眠っている`); return; }
+    atk.status = ''; s.log.push(`${monName(s, side, atk)}は目を覚ました`);
+  }
+  if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); return; }
+  if (atk.encore > 0 && atk.lastMove && toID(atk.lastMove) !== id) { s.log.push(`  （アンコール中：${jaMove(atk.lastMove)}しか出せない）`); moveName = atk.lastMove; }
+  s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}！`);
+  const mv = new C.Move(gen, moveName);
+  atk.lastMove = moveName; id = toID(moveName);
+  if (mv.category === 'Status' && atk.taunt > 0) { s.log.push('  ちょうはつされていて変化技が出せない'); return; }
+
+  if (PROTECT.has(id)) { flags.protect[side] = true; s.log.push('  まもりの体勢に入った'); return; }
+  if (mv.category === 'Status') return statusMove(s, side, atk, def, id, mv, flags);
+  if (def.fainted) { s.log.push('  しかし相手がいない'); return; }
+  if (flags.protect[foe]) { s.log.push(`  ${monName(s, foe, def)}はまもった`); return; }
+  if (id === 'fakeout' && !flags.firstTurn[side]) { s.log.push('  しかしうまくきまらなかった（ねこだましは出た最初のターンのみ）'); return; }
+  if (id === 'suckerpunch' && !flags.foeAttacking) { s.log.push('  しかしうまくきまらなかった（相手が攻撃技でない）'); return; }
+
+  const info = damageInfo(s, side, atk, def, moveName);
+  if (!info) { s.log.push('  （計算できない技）'); return; }
+  let dmg = info.value;
+  if (dmg <= 0) { s.log.push('  効果がないようだ…'); return; }
+  if (def.sub > 0 && !mv.flags?.sound && curAbility(atk) !== 'Infiltrator') {
+    const d = Math.min(dmg, def.sub); def.sub -= d;
+    s.log.push(`  みがわりに${d}ダメージ${def.sub <= 0 ? '（みがわりは消えた）' : `（残り${def.sub}）`}`);
+    if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(d * mv.drain[0] / mv.drain[1])), '吸収');
+    if (mv.recoil && curAbility(atk) !== 'Rock Head') hurt(s, side, atk, Math.max(1, Math.floor(d * mv.recoil[0] / mv.recoil[1])), '反動');
+    if (curItem(atk) === 'Life Orb') hurt(s, side, atk, Math.floor(atk.maxHP / 10), 'いのちのたま');
+    if (SELF_AFTER[id] && !atk.fainted) applyBoosts(s, side, atk, SELF_AFTER[id]);
+    return;
+  }
+  if (def.disguise && info.note === 'ばけのかわ') { def.disguise = false; s.log.push('  ばけのかわがはがれた！'); }
+  if (flags.endure[foe] && dmg >= def.hp) { dmg = def.hp - 1; s.log.push('  こらえた！'); }
+  if (dmg >= def.hp && def.hp === def.maxHP && !def.itemGone && def.set.item === 'Focus Sash') { dmg = def.hp - 1; def.itemGone = true; s.log.push('  きあいのタスキでもちこたえた！'); }
+  else if (dmg >= def.hp && def.hp === def.maxHP && curAbility(def) === 'Sturdy') { dmg = def.hp - 1; s.log.push('  がんじょうでもちこたえた！'); }
+  dmg = Math.min(dmg, def.hp);
+  def.hp -= dmg;
+  const eff = typeEff(mv.type, def);
+  s.log.push(`  ${eff > 1 ? '効果はばつぐんだ！ ' : eff < 1 ? '効果はいまひとつ… ' : ''}${monName(s, foe, def)}に${dmg}ダメージ（${Math.round(dmg / def.maxHP * 1000) / 10}%）→ 残り ${def.hp}/${def.maxHP}　［乱数幅 ${info.min}〜${info.max}］`);
+  if (curItem(def) === 'Air Balloon') { def.itemGone = true; s.log.push('  ふうせんが割れた'); }
+  checkFaint(s, foe, def);
+  if (def.fainted && flags.dbond[foe] && !atk.fainted) { s.log.push(`  ${monName(s, foe, def)}のみちづれ！`); atk.hp = 0; checkFaint(s, side, atk); }
+  if (!def.fainted && !def.itemGone && def.set.item === 'Sitrus Berry' && def.hp <= def.maxHP / 2) { def.itemGone = true; heal(s, foe, def, Math.floor(def.maxHP / 4), 'オボンのみ'); }
+  if (id === 'fakeout' && !def.fainted && !['Inner Focus'].includes(curAbility(def))) flags.flinch[foe] = true;
+  // 吸収・反動・いのちのたま・接触ダメージ
+  if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(dmg * mv.drain[0] / mv.drain[1])), '吸収');
+  if (id === 'struggle') hurt(s, side, atk, Math.max(1, Math.floor(atk.maxHP / 4)), 'わるあがきの反動');
+  else if (mv.recoil && curAbility(atk) !== 'Rock Head') hurt(s, side, atk, Math.max(1, Math.floor(dmg * mv.recoil[0] / mv.recoil[1])), '反動');
+  if (curItem(atk) === 'Life Orb') hurt(s, side, atk, Math.floor(atk.maxHP / 10), 'いのちのたま');
+  if (mv.flags?.contact && curItem(atk) !== 'Protective Pads') {
+    if (['Rough Skin', 'Iron Barbs'].includes(curAbility(def))) hurt(s, side, atk, Math.floor(atk.maxHP / 8), jaAbility(curAbility(def)));
+    if (curItem(def) === 'Rocky Helmet') hurt(s, side, atk, Math.floor(atk.maxHP / 6), 'ゴツゴツメット');
+  }
+  if (SELF_AFTER[id] && !atk.fainted) applyBoosts(s, side, atk, SELF_AFTER[id]);
+  if (FOE_AFTER[id] && !def.fainted && curAbility(def) !== 'Shield Dust') applyBoosts(s, foe, def, FOE_AFTER[id], 'foe');
+  if (INFLICT_HIT[id] && !def.fainted && canInflict(def, INFLICT_HIT[id], id)) setStatus(s, foe, def, INFLICT_HIT[id]);
+  if (def.fainted && curAbility(atk) === 'Moxie') applyBoosts(s, side, atk, { atk: 1 });
+  if (def.fainted && ['Chilling Neigh', 'As One (Glastrier)'].includes(curAbility(atk))) applyBoosts(s, side, atk, { atk: 1 });
+  if (def.fainted && curAbility(atk) === 'Beast Boost') { const st = calcMon(s, side, atk).stats; const k = ['atk', 'def', 'spa', 'spd', 'spe'].reduce((a, b) => st[b] > st[a] ? b : a); applyBoosts(s, side, atk, { [k]: 1 }); }
+  if (curItem(atk)?.startsWith('Choice')) s.log.push(`  （${jaItem(curItem(atk))}：以降この技しか出せない）`);
+  if (PIVOT.has(id) && !atk.fainted && s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active)) flags.pivot[side] = true;
+}
+function typeEff(type, mon) { const t = gen.types.get(toID(type)); if (!t) return 1; let m = 1; for (const x of curTypes(mon)) m *= t.effectiveness[x] ?? 1; return m; }
+function statusMove(s, side, atk, def, id, mv, flags) {
+  const sd = s.sides[side], fsd = s.sides[other(side)];
+  const blocked = () => flags.protect[other(side)] && !['stealthrock', 'spikes', 'toxicspikes'].includes(id);
+  if (SETUP[id]) {
+    if (id === 'bellydrum') { if (atk.hp <= atk.maxHP / 2) { s.log.push('  しかしHPが足りない'); return; } hurt(s, side, atk, Math.floor(atk.maxHP / 2), 'はらだいこ'); }
+    applyBoosts(s, side, atk, SETUP[id]); return;
+  }
+  if (RECOVER.has(id)) {
+    let frac = 0.5;
+    if (['moonlight', 'morningsun', 'synthesis'].includes(id)) frac = s.field.weather === 'Sun' ? 2 / 3 : s.field.weather ? 0.25 : 0.5;
+    if (id === 'shoreup' && s.field.weather === 'Sand') frac = 2 / 3;
+    heal(s, side, atk, Math.floor(atk.maxHP * frac), jaMove(mv.name)); return;
+  }
+  const bounce = !def.fainted && curAbility(def) === 'Magic Bounce' && !moveIgnoresAbility(atk) && (INFLICT[id] || FOE_STATUS_DROP[id] || ['stealthrock', 'spikes', 'taunt', 'encore'].includes(id));
+  if (bounce) {
+    s.log.push(`  ${monName(s, other(side), def)}のマジックミラーではね返された！`);
+    if (id === 'stealthrock') { sd.sr = true; s.log.push('  こちら側の場にステルスロック'.replace('こちら', sideJa(side))); return; }
+    if (id === 'spikes') { sd.spikes = Math.min(3, sd.spikes + 1); return; }
+    if (INFLICT[id]) { if (canInflict(atk, INFLICT[id], id)) setStatus(s, side, atk, INFLICT[id]); else s.log.push('  しかし効かなかった'); return; }
+    if (FOE_STATUS_DROP[id]) { applyBoosts(s, side, atk, FOE_STATUS_DROP[id], 'foe'); return; }
+    s.log.push('  （効果は計算外）'); return;
+  }
+  if (id === 'stealthrock') { fsd.sr = true; s.log.push('  相手の場にステルスロック'); return; }
+  if (id === 'spikes') { fsd.spikes = Math.min(3, fsd.spikes + 1); s.log.push(`  相手の場にまきびし（${fsd.spikes}層）`); return; }
+  if (['reflect', 'lightscreen'].includes(id)) { sd[id] = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push(`  ${jaMove(mv.name)}を張った`); return; }
+  if (id === 'auroraveil') { if (s.field.weather !== 'Snow') { s.log.push('  しかし雪でないので失敗'); return; } sd.auroraveil = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push('  オーロラベールを張った'); return; }
+  if (id === 'tailwind') { sd.tailwind = 4; s.log.push('  おいかぜが吹いた（4ターン）'); return; }
+  if (id === 'trickroom') { s.field.trickRoom = s.field.trickRoom ? 0 : 5; s.log.push(s.field.trickRoom ? '  トリックルーム（5ターン）' : '  トリックルームが解除された'); return; }
+  if (WEATHER_MOVE[id]) { const w = WEATHER_MOVE[id]; s.field.weather = w; s.field.weatherT = curItem(atk) === WEATHER_ROCK[w] ? 8 : 5; s.log.push(`  天気が${WEATHER_JA[w]}になった`); if (id === 'chillyreception') flags.pivot[side] = true; return; }
+  if (TERRAIN_MOVE[id]) { const t = TERRAIN_MOVE[id]; s.field.terrain = t; s.field.terrainT = curItem(atk) === 'Terrain Extender' ? 8 : 5; s.log.push(`  ${TERRAIN_JA[t]}になった`); return; }
+  // 自分にかかる技
+  if (id === 'substitute') { if (atk.sub > 0 || atk.hp <= Math.floor(atk.maxHP / 4)) { s.log.push('  しかしうまくきまらなかった'); return; } const c = Math.floor(atk.maxHP / 4); atk.hp -= c; atk.sub = c; s.log.push(`  みがわりを出した（HP${c}消費 → ${atk.hp}/${atk.maxHP}）`); return; }
+  if (id === 'rest') { if (atk.hp === atk.maxHP) { s.log.push('  しかしHPが満タン'); return; } atk.hp = atk.maxHP; atk.status = 'slp'; atk.sleep = 2; atk.toxN = 0; s.log.push(`  HPが全回復して眠った（2ターン動けない）`); return; }
+  if (id === 'wish') { if (sd.wish) { s.log.push('  しかしうまくきまらなかった（ねがいごと待ち）'); return; } sd.wish = { t: 2, amt: Math.floor(atk.maxHP / 2) }; s.log.push('  ねがいごとをした（次のターンの終わりに回復）'); return; }
+  if (id === 'endure') { flags.endure[side] = true; s.log.push('  こらえる体勢に入った'); return; }
+  if (id === 'destinybond') { flags.dbond[side] = true; s.log.push('  相手をみちづれにしようとしている'); return; }
+  if (id === 'batonpass') { if (sd.team.some((m, i) => !m.fainted && i !== sd.active)) { sd.passBoosts = true; flags.pivot[side] = true; } else s.log.push('  しかし控えがいない'); return; }
+  if (id === 'revivalblessing') { const k = sd.team.findIndex(m => m.fainted); if (k < 0) { s.log.push('  しかしうまくきまらなかった'); return; } const m = sd.team[k]; m.fainted = false; m.hp = Math.floor(m.maxHP / 2); s.log.push(`  ${jaSpecies(curSpecies(m))}がHP半分で復活した`); return; }
+  if (id === 'perishsong') { for (const [x, m] of [[side, atk], [other(side), def]]) if (!m.fainted && !m.perish && curAbility(m) !== 'Soundproof') m.perish = 4; s.log.push('  ほろびのうた（3ターン後に場の両者がたおれる）'); return; }
+  if (def.fainted) { s.log.push('  しかし相手がいない'); return; }
+  if (blocked()) { s.log.push(`  ${monName(s, other(side), def)}はまもった`); return; }
+  const subBlocks = def.sub > 0 && curAbility(atk) !== 'Infiltrator' && !mv.flags?.sound;
+  if (id === 'yawn') { if (subBlocks || def.yawn || !canInflict(def, 'slp', id)) { s.log.push('  しかしうまくきまらなかった'); return; } def.yawn = 2; s.log.push(`  ${monName(s, other(side), def)}はねむけをさそわれた（次のターンの終わりに眠る）`); return; }
+  if (id === 'taunt') { if (curAbility(def) === 'Oblivious' || def.taunt > 0) { s.log.push('  しかし効かなかった'); return; } def.taunt = 3; s.log.push(`  ${monName(s, other(side), def)}はちょうはつに乗った（3ターン変化技が出せない）`); return; }
+  if (id === 'encore') { if (!def.lastMove) { s.log.push('  しかしうまくきまらなかった'); return; } def.encore = 3; s.log.push(`  ${monName(s, other(side), def)}はアンコールを受けた（3ターン${jaMove(def.lastMove)}しか出せない）`); return; }
+  if (id === 'leechseed') { if (subBlocks || curTypes(def).includes('Grass') || def.seeded) { s.log.push('  しかし効かなかった'); return; } def.seeded = true; s.log.push(`  ${monName(s, other(side), def)}にやどりぎのタネを植えつけた`); return; }
+  if (id === 'painsplit') { if (subBlocks) { s.log.push('  しかし効かなかった'); return; } const avg = Math.floor((atk.hp + def.hp) / 2); atk.hp = Math.min(atk.maxHP, avg); def.hp = Math.min(def.maxHP, avg); s.log.push(`  おたがいのHPを分け合った（こちら側${atk.hp}/${atk.maxHP}・相手側${def.hp}/${def.maxHP}）`.replace('こちら側', sideJa(side) + '側').replace('相手側', sideJa(other(side)) + '側')); return; }
+  if (id === 'trick' || id === 'switcheroo') {
+    const ia = curItem(atk), ib = curItem(def);
+    if (subBlocks || (!ia && !ib) || C.MEGA_STONES[ia] || C.MEGA_STONES[ib]) { s.log.push('  しかしうまくきまらなかった'); return; }
+    atk.set = { ...atk.set, item: ib }; def.set = { ...def.set, item: ia }; atk.itemGone = !ib; def.itemGone = !ia;
+    s.log.push(`  持ち物を入れ替えた（${sideJa(side)}：${jaItem(ib)}／${sideJa(other(side))}：${jaItem(ia)}）`); return;
+  }
+  if (id === 'whirlwind' || id === 'roar') {
+    const fs = s.sides[other(side)]; const k = fs.team.findIndex((m, i) => !m.fainted && i !== fs.active);
+    if (k < 0) { s.log.push('  しかし控えがいない'); return; }
+    s.log.push('  （強制交代：控えの先頭を出す想定）'); doSwitch(s, other(side), k); return;
+  }
+  if (id === 'memento') { applyBoosts(s, other(side), def, { atk: -2, spa: -2 }, 'foe'); atk.hp = 0; checkFaint(s, side, atk); return; }
+  if (subBlocks && (INFLICT[id] || FOE_STATUS_DROP[id])) { s.log.push('  みがわりに防がれた'); return; }
+  if (INFLICT[id]) {
+    const st = INFLICT[id];
+    if (s.field.terrain === 'Misty' && !curTypes(def).includes('Flying')) { s.log.push('  ミストフィールドで防がれた'); return; }
+    if (s.field.terrain === 'Electric' && st === 'slp') { s.log.push('  エレキフィールドで防がれた'); return; }
+    if (canInflict(def, st, id)) setStatus(s, other(side), def, st); else s.log.push('  しかし効かなかった');
+    return;
+  }
+  if (FOE_STATUS_DROP[id]) { applyBoosts(s, other(side), def, FOE_STATUS_DROP[id], 'foe'); if (id === 'partingshot') flags.pivot[side] = true; return; }
+  if (['haze', 'clearsmog'].includes(id)) { atk.boosts = zeroBoosts(); def.boosts = zeroBoosts(); s.log.push('  全員の能力変化が元に戻った'); return; }
+  if (PIVOT.has(id)) { flags.pivot[side] = true; return; }
+  s.log.push('  （この技の効果はシミュレーション対象外）');
+}
+
+function endOfTurn(s) {
+  const order = ['me', 'opp'];
+  for (const side of order) {
+    const mon = active(s, side); if (!mon || mon.fainted) continue;
+    const w = s.field.weather, ab = curAbility(mon), t = curTypes(mon);
+    if (w === 'Sand' && !t.some(x => ['Rock', 'Ground', 'Steel'].includes(x)) && !['Overcoat', 'Sand Veil', 'Sand Rush', 'Sand Force'].includes(ab) && curItem(mon) !== 'Safety Goggles') hurt(s, side, mon, Math.floor(mon.maxHP / 16), 'すなあらし');
+    const grounded = !t.includes('Flying') && ab !== 'Levitate' && curItem(mon) !== 'Air Balloon';
+    if (s.field.terrain === 'Grassy' && grounded) heal(s, side, mon, Math.floor(mon.maxHP / 16), 'グラスフィールド');
+    if (curItem(mon) === 'Leftovers') heal(s, side, mon, Math.floor(mon.maxHP / 16), 'たべのこし');
+    if (curItem(mon) === 'Black Sludge') { if (t.includes('Poison')) heal(s, side, mon, Math.floor(mon.maxHP / 16), 'くろいヘドロ'); else hurt(s, side, mon, Math.floor(mon.maxHP / 8), 'くろいヘドロ'); }
+    if (ab === 'Poison Heal' && (mon.status === 'psn' || mon.status === 'tox')) heal(s, side, mon, Math.floor(mon.maxHP / 8), 'ポイズンヒール');
+    else if (mon.status === 'psn') hurt(s, side, mon, Math.floor(mon.maxHP / 8), 'どく');
+    else if (mon.status === 'tox') { hurt(s, side, mon, Math.floor(mon.maxHP * mon.toxN / 16), 'もうどく'); mon.toxN = Math.min(15, mon.toxN + 1); }
+    if (mon.status === 'brn') hurt(s, side, mon, Math.floor(mon.maxHP / 16), 'やけど');
+    if (!mon.fainted && !mon.status && curItem(mon) === 'Toxic Orb' && canInflict(mon, 'tox')) setStatus(s, side, mon, 'tox');
+    if (!mon.fainted && !mon.status && curItem(mon) === 'Flame Orb' && canInflict(mon, 'brn')) setStatus(s, side, mon, 'brn');
+    if (!mon.fainted && ab === 'Speed Boost') applyBoosts(s, side, mon, { spe: 1 });
+    if (!mon.fainted && mon.seeded) { const foeMon = active(s, other(side)); const d = Math.min(mon.hp, Math.floor(mon.maxHP / 8)); hurt(s, side, mon, d, 'やどりぎのタネ'); if (foeMon && !foeMon.fainted) heal(s, other(side), foeMon, d, 'やどりぎのタネ'); }
+    const sd = s.sides[side];
+    if (sd.wish) { if (--sd.wish.t === 0) { heal(s, side, mon, sd.wish.amt, 'ねがいごと'); sd.wish = null; } }
+    if (!mon.fainted && mon.yawn) { if (--mon.yawn === 0 && canInflict(mon, 'slp', 'yawn')) setStatus(s, side, mon, 'slp'); }
+    if (!mon.fainted && mon.perish) { mon.perish--; s.log.push(`  ${monName(s, side, mon)}のほろびのカウント ${mon.perish}`); if (mon.perish === 0) { mon.hp = 0; checkFaint(s, side, mon); } }
+    if (mon.taunt > 0) mon.taunt--;
+    if (mon.encore > 0) mon.encore--;
+  }
+  for (const side of order) for (const k of ['reflect', 'lightscreen', 'auroraveil', 'tailwind']) if (s.sides[side][k] > 0) s.sides[side][k]--;
+  if (s.field.trickRoom > 0) s.field.trickRoom--;
+  if (s.field.weatherT > 0 && --s.field.weatherT === 0) { s.log.push(`天気（${WEATHER_JA[s.field.weather]}）がおさまった`); s.field.weather = ''; }
+  if (s.field.terrainT > 0 && --s.field.terrainT === 0) { s.log.push(`${TERRAIN_JA[s.field.terrain]}が消えた`); s.field.terrain = ''; }
+}
+function alive(s, side) { return s.sides[side].team.filter(m => !m.fainted).length; }
+function settle(s) {
+  const meOut = alive(s, 'me') === 0, oppOut = alive(s, 'opp') === 0;
+  if (meOut || oppOut) s.over = meOut && oppOut ? 'draw' : meOut ? 'opp' : 'me';
+  if (s.over) { s.pending = null; s.log.push({ me: '★ こちらの勝ち！', opp: '★ 相手の勝ち…', draw: '★ 同時ひんしで引き分け（実戦では最後に倒れた側の判定あり・未再現）' }[s.over]); return; }
+  const need = {};
+  for (const side of ['me', 'opp']) if (active(s, side).fainted) need[side] = 'faint';
+  const hasBench = side => s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active);
+  if (s.pivotNeed) for (const side of Object.keys(s.pivotNeed)) if (!need[side] && hasBench(side)) need[side] = 'pivot';
+  delete s.pivotNeed;
+  s.pending = Object.keys(need).length ? need : null;
+}
+
+function order(s, acts) {
+  const movers = ['me', 'opp'].filter(x => acts[x]?.type === 'move');
+  const info = {};
+  for (const x of movers) {
+    const mon = active(s, x);
+    let pr = priorityOf(s, x, mon, acts[x].move);
+    if (PROTECT.has(toID(acts[x].move)) || toID(acts[x].move) === 'endure') pr = 4;
+    info[x] = { pr, spe: speedOf(s, x, mon) };
+  }
+  movers.sort((a, b) => {
+    if (info[a].pr !== info[b].pr) return info[b].pr - info[a].pr;
+    if (info[a].spe !== info[b].spe) return s.field.trickRoom ? info[a].spe - info[b].spe : info[b].spe - info[a].spe;
+    return 0; // 同速はこちら先攻として扱う（実際は50%）
+  });
+  return { movers, info };
+}
+
+function resolve1(prev, acts) {
+  const s = clone(prev); s.log = [];
+  if (prev.pending) {
+    for (const side of Object.keys(prev.pending)) doSwitch(s, side, acts[side].to);
+    s.label = `${prev.turn}T後 交代`; s.pending = null; settle(s); return s;
+  }
+  s.turn = prev.turn + 1; s.label = `${s.turn}ターン目`;
+  s.log.push(`―― ${s.turn}ターン目 ――`);
+  const flags = { protect: {}, flinch: {}, pivot: {}, firstTurn: {}, endure: {}, dbond: {}, foeAttacking: false };
+  for (const side of ['me', 'opp']) flags.firstTurn[side] = !s.sides[side].stayed;
+  // 交代が先
+  for (const side of ['me', 'opp']) if (acts[side].type === 'switch') doSwitch(s, side, acts[side].to);
+  // メガシンカ（素早さは進化後で判定）
+  for (const side of ['me', 'opp']) if (acts[side].type === 'move' && acts[side].mega && canMega(s, side)) doMega(s, side);
+  const { movers, info } = order(s, acts);
+  if (movers.length === 2 && info.me.pr === info.opp.pr && info.me.spe === info.opp.spe) s.log.push('（同速：こちら先攻として計算。実際は50%）');
+  movers.forEach((side, i) => {
+    const foeAct = acts[other(side)];
+    flags.foeAttacking = i === 0 && foeAct.type === 'move' && new C.Move(gen, foeAct.move).category !== 'Status';
+    runMove(s, side, acts[side].move, flags);
+  });
+  endOfTurn(s);
+  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move';
+  // とんぼがえり等：次の手順で交代先を選ぶ（近似：ターン終了後に交代）
+  const piv = Object.keys(flags.pivot).filter(x => !active(s, x).fainted);
+  if (piv.length) { s.pivotNeed = {}; for (const x of piv) { s.pivotNeed[x] = true; s.log.push(`（${sideJa(x)}は交代技：次の手順で交代先を選択。※本来は技の直後に交代）`); } }
+  settle(s);
+  return s;
+}
+
+// ---------------------------------------------------------------- 推奨（相手AI・こちらの候補）
+function moveOptions(s, side, override = null) {
+  const atk = active(s, side), def = active(s, other(side));
+  const usage = usageById[toID(atk.set.species)];
+  const pctOf = n => usage?.moves.find(m => m.name === n)?.pct ?? null;
+  let names = override || atk.set.moves.filter(Boolean);
+  if (!names.length) names = ['Struggle'];
+  const threat = maxThreat(s, other(side), def, atk); // 相手からの最大被ダメ割合
+  const iAmFaster = speedOf(s, side, atk) > speedOf(s, other(side), def) !== !!s.field.trickRoom;
+  return names.map(n => {
+    const info = damageInfo(s, side, atk, def, n);
+    const mv = info?.move || new C.Move(gen, n);
+    const id = toID(n);
+    let score = 0, why = '';
+    if (!info) { why = '計算不可'; }
+    else if (!info.status) {
+      const frac = def.hp ? info.value / def.hp : 0;
+      score = Math.min(frac, 1) * 100;
+      why = frac >= 1 ? '倒せる' : `${Math.round(info.value / def.maxHP * 100)}%`;
+      if (frac >= 1) {
+        const koProb = info.rolls.filter(r => r >= def.hp).length / info.rolls.length; // 乱数込みで倒せる確率
+        score = 100 + 20 * koProb + (priorityOf(s, side, atk, n) > 0 && !iAmFaster ? 15 : 0);
+        why = koProb === 1 ? '確実に倒せる' : `倒せる（乱数${Math.round(koProb * 100)}%）`;
+        if (!iAmFaster && priorityOf(s, side, atk, n) > 0) why = '先制技で倒せる';
+      }
+      if (id === 'fakeout' && s.sides[side].stayed) { score = 0; why = '初ターン以外は失敗'; }
+      if (PIVOT.has(id) && threat >= 0.5) { score += 15; why += '・不利なので引き'; }
+      if (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).some(v => v < 0)) score -= 3;
+    } else {
+      const physFoe = (() => { try { const st = calcMon(s, other(side), def).stats; return st.atk >= st.spa; } catch { return true; } })();
+      if (SETUP[id]) { score = threat < 0.4 ? 70 : threat < 0.7 ? 35 : 5; why = threat < 0.4 ? '受けに余裕→積み' : '積む余裕なし'; }
+      else if (RECOVER.has(id)) { score = atk.hp < atk.maxHP * 0.55 && threat < 0.5 ? 75 : 5; why = '回復'; }
+      else if (PROTECT.has(id)) { score = 8; why = '様子見'; }
+      else if (id === 'stealthrock' || id === 'spikes') { score = s.sides[other(side)].sr && id === 'stealthrock' ? 0 : threat < 0.6 ? 55 : 25; why = '設置'; }
+      else if (INFLICT[id]) {
+        const st = INFLICT[id]; const ok = canInflict(def, st, id);
+        score = !ok ? 0 : st === 'slp' ? 80 : st === 'brn' ? (physFoe ? 70 : 30) : st === 'par' ? (!iAmFaster ? 60 : 30) : 45;
+        why = ok ? (st === 'brn' && physFoe ? '物理アタッカーにやけど' : '状態異常') : '効かない';
+      }
+      else if (id === 'trickroom') { score = !iAmFaster && !s.field.trickRoom ? 65 : 5; why = '素早さ逆転'; }
+      else if (id === 'tailwind') { score = !iAmFaster && !s.sides[side].tailwind ? 55 : 5; why = '素早さ逆転'; }
+      else if (['reflect', 'lightscreen', 'auroraveil'].includes(id)) { score = 40; why = '壁'; }
+      else if (FOE_STATUS_DROP[id]) { score = 30; why = '能力ダウン'; }
+      else if (id === 'yawn') { score = !def.yawn && canInflict(def, 'slp', id) ? 50 : 0; why = 'ねむけ'; }
+      else if (id === 'substitute') { score = !atk.sub && threat < 0.25 ? 45 : 5; why = 'みがわり'; }
+      else if (id === 'taunt' && def.taunt > 0) { score = 0; why = 'ちょうはつ済み'; }
+      else if (id === 'taunt') { score = def.set.moves.some(n => { try { return new C.Move(gen, n).category === 'Status'; } catch { return false; } }) ? 35 : 10; why = '変化技封じ'; }
+      else if (id === 'encore') { let st = false; try { st = !!def.lastMove && new C.Move(gen, def.lastMove).category === 'Status'; } catch { } score = st ? 60 : 5; why = st ? '変化技を縛る' : '縛る価値なし'; }
+      else if (id === 'leechseed') { score = !def.seeded && !curTypes(def).includes('Grass') ? 40 : 0; why = '削り＋回復'; }
+      else if (id === 'destinybond') { score = threat >= 1 && iAmFaster ? 65 : 5; why = '倒される前に道連れ'; }
+      else if (id === 'painsplit') { score = atk.hp / atk.maxHP < def.hp / def.maxHP - 0.2 ? 55 : 5; why = 'HP分け'; }
+      else if (id === 'rest') { score = atk.hp < atk.maxHP * 0.5 ? 60 : 0; why = '全回復'; }
+      else if (id === 'wish') { score = s.sides[side].wish ? 0 : atk.hp < atk.maxHP * 0.6 ? 45 : 10; why = '次ターン回復'; }
+      else if (id === 'whirlwind' || id === 'roar') { const b = Object.values(def.boosts).reduce((x, y) => x + Math.max(0, y), 0); score = b > 0 ? 60 : 10; why = b > 0 ? '積みを流す' : '強制交代'; }
+      else if (id === 'batonpass') { const b = Object.values(atk.boosts).reduce((x, y) => x + Math.max(0, y), 0); score = b > 0 ? 50 : 5; why = '能力を引き継ぐ'; }
+      else { score = 10; why = '補助'; }
+      if (atk.taunt > 0) { score = -1; why = 'ちょうはつ中'; }
+    }
+    if (atk.encore > 0 && atk.lastMove && toID(atk.lastMove) !== id) { score = -2; why = 'アンコール中'; }
+    return { name: n, info, mv, score: Math.round(score), why, pct: pctOf(n) };
+  }).sort((a, b) => b.score - a.score || (b.pct ?? 0) - (a.pct ?? 0));
+}
+// 表示用の技リスト：登録した型（マイパーティ）は登録4技→その他を採用率順／それ以外は採用率順。
+// 最後に「覚える技の中で一番ダメージが入る技」がリストに無ければ追加
+function displayMoves(s, side) {
+  const atk = active(s, side), def = active(s, other(side));
+  const usage = usageById[toID(atk.set.species)];
+  const usageNames = (usage?.moves || []).map(m => m.name);
+  const own = atk.set.moves.filter(Boolean);
+  let names, splitAt = -1;
+  if (atk.set.fixed) { names = [...own]; splitAt = names.length; for (const n of usageNames) if (!names.includes(n)) names.push(n); }
+  else { names = [...usageNames]; for (const n of own) if (!names.includes(n)) names.push(n); }
+  const tags = {};
+  if (!def.fainted) {
+    let best = null, shown = 0;
+    for (const n of names) { const r = damageInfo(s, side, atk, def, n); if (r && !r.status) shown = Math.max(shown, r.value); }
+    const pool = learnable(curSpecies(atk)) || learnable(atk.set.species) || [];
+    for (const n of pool) {
+      if (names.includes(n)) continue;
+      const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit', 'struggle'].includes(toID(n))) continue;
+      const r = damageInfo(s, side, atk, def, n); if (r && !r.status && r.value > (best?.v ?? shown)) best = { n, v: r.value };
+    }
+    if (best) { names.push(best.n); tags[best.n] = '最大打点（採用率外）'; }
+  }
+  if (atk.set.fixed) names.forEach((n, i) => { if (i >= splitAt && !tags[n]) tags[n] = '登録外'; });
+  if (!names.length) names = ['Struggle'];
+  return { names, tags, splitAt };
+}
+function maxThreat(s, side, atk, def) {
+  let m = 0;
+  for (const n of atk.set.moves.filter(Boolean)) { const r = damageInfo(s, side, atk, def, n); if (r && def.hp) m = Math.max(m, r.value / def.hp); }
+  return m;
+}
+
+// ================================================================ 対戦画面
+function getBattle() {
+  const b = load('battle', null);
+  if (!b || !Array.isArray(b.history) || !b.history.length) return null;
+  if (!b.history.every(h => h && Array.isArray(h.sides?.me?.team) && Array.isArray(h.sides?.opp?.team))) return null; // 形が壊れていたら無かったことにする
+  if (!Number.isInteger(b.cur) || b.cur < 0 || b.cur >= b.history.length) b.cur = b.history.length - 1;
+  if (!b.plan || typeof b.plan !== 'object') b.plan = {};
+  return b;
+}
+function renderBattle() {
+  const app = document.getElementById('app');
+  const B = getBattle();
+  if (!B) { app.innerHTML = `<div class="panel">まだシミュレーションがありません。<button id="b-setup" class="primary">選出・相手の想定へ</button></div>`; app.querySelector('#b-setup').onclick = () => go('setup'); return; }
+  const s = B.history[B.cur];
+  const plan = B.plan[B.cur] || (B.plan[B.cur] = defaultPlan(s));
+  const me = active(s, 'me'), op = active(s, 'opp');
+
+  const tl = B.history.map((h, i) => `<button data-t="${i}" class="${i === B.cur ? 'cur' : i > B.cur ? 'future' : ''}">${esc(h.label)}${h.over ? ' 🏁' : ''}</button>`).join('');
+  const sp = { me: speedOf(s, 'me', me), opp: speedOf(s, 'opp', op) };
+  let firstTxt = '';
+  if (!s.pending && !s.over) {
+    const acts = actsFromPlan(s, plan);
+    const sw = ['me', 'opp'].filter(x => acts[x].type === 'switch');
+    const sim = clone(s); for (const x of sw) sim.sides[x].active = acts[x].to;
+    for (const x of ['me', 'opp']) if (acts[x].type === 'move' && acts[x].mega && canMega(sim, x)) active(sim, x).mega = true;
+    const { movers, info } = order(sim, acts);
+    firstTxt = movers.length === 2 ? `<div class="first" style="color:var(--${movers[0] === 'me' ? 'me' : 'opp'})">${sideJa(movers[0])}が先に動く</div>
+      <div class="speed">S ${info.me.spe} vs ${info.opp.spe}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（50%）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
+      : sw.length ? `<div class="speed">交代が先に行われる</div>` : '';
+  }
+  app.innerHTML = `
+  <div class="row" style="justify-content:space-between">
+    <div class="modes">計算モード：<button data-m="median" class="${mode === 'median' ? 'on' : ''}">中央値モード</button><button data-m="worst" class="${mode === 'worst' ? 'on' : ''}">不運モード</button></div>
+    <span class="muted small">${esc(modeLabel())}。急所・命中ミス・追加効果の確率は無視</span>
+    <span><button id="b-setup2" type="button">選出・相手の想定を見る</button> <button id="b-end" type="button">■ このシミュを終了して新しく</button></span>
+  </div>
+  <div class="timeline">${tl}</div>
+  ${B.cur < B.history.length - 1 ? '<div class="warnbox">過去のターンを表示中。ここから別の行動で確定すると、これより後のターンは置き換わります。</div>' : ''}
+  <div class="fieldbar">${fieldText(s)}</div>
+  ${s.over ? '' : editorHTML(s)}
+  <div class="arena" style="margin-top:8px">
+    ${sideHTML(s, 'me')}
+    <div class="vs panel">${firstTxt || '<div class="muted">—</div>'}</div>
+    ${sideHTML(s, 'opp')}
+  </div>
+  ${s.over ? `<div class="result">${{ me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[s.over]}（${s.turn}ターン）<div style="margin-top:10px"><button class="primary" id="b-new" type="button">新しいシミュへ ▶</button></div></div>` : actionsHTML(s, plan)}
+  ${!s.over ? `<div class="confirm"><button class="primary" id="b-go">${s.pending ? '交代を確定' : `この選択で${s.turn + 1}ターン目を確定`} ▶</button>
+    <button id="b-solve" type="button">🧠 この局面からお互い最善手なら？</button>${depthSelect()}</div><div id="b-solve-out"></div>` : ''}
+  <h3>ログ（${esc(s.label)}）</h3>
+  <div class="log">${esc(s.log.join('\n'))}</div>`;
+
+  app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { B.cur = +b.dataset.t; save('battle', B); renderBattle(); });
+  app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; localStorage.setItem('pcs:mode2', mode); renderBattle(); });
+  app.querySelectorAll('[data-act]').forEach(el => el.onclick = e => {
+    if (e.target.tagName === 'INPUT' && e.target.type === 'checkbox') return;
+    const [side, kind, val] = el.dataset.act.split('|');
+    plan[side] = { ...plan[side], type: kind, [kind === 'move' ? 'move' : 'to']: kind === 'move' ? val : +val };
+    save('battle', B); renderBattle();
+  });
+  app.querySelectorAll('[data-mega]').forEach(cb => cb.onchange = () => { plan[cb.dataset.mega].mega = cb.checked; save('battle', B); renderBattle(); });
+  const ed = app.querySelector('#ed');
+  if (ed) {
+    ed.ontoggle = () => { editorOpen = ed.open; };
+    ed.querySelectorAll('[data-e]').forEach(el => el.onchange = async () => {
+      if (B.cur < B.history.length - 1 && !await ask(`${B.history[B.cur + 1].label}以降のターンは消えます。この局面を書き換えますか？`)) { renderBattle(); return; }
+      applyEdit(s, el.dataset.e, el.type === 'checkbox' ? el.checked : el.value);
+      B.history = B.history.slice(0, B.cur + 1);
+      for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
+      save('battle', B); renderBattle();
+    });
+    const rs = ed.querySelector('#ed-reset');
+    if (rs) rs.onclick = () => {
+      for (const side of ['me', 'opp']) active(s, side).boosts = zeroBoosts();
+      s.log.push('（手動変更：両者のランクを±0に戻した）');
+      B.history = B.history.slice(0, B.cur + 1);
+      for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
+      save('battle', B); renderBattle();
+    };
+  }
+  const endBattle = () => { localStorage.removeItem(K('battle')); go('setup'); };
+  app.querySelector('#b-end').onclick = async () => { if (s.over || await ask('このシミュを終了して、選出画面に戻りますか？（選出と相手の想定はそのまま残ります）')) endBattle(); };
+  const nb = app.querySelector('#b-new'); if (nb) nb.onclick = endBattle;
+  const sb = app.querySelector('#b-solve'); if (sb) sb.onclick = () => { sb.disabled = true; runSolver(app.querySelector('#b-solve-out'), s, B).finally(() => { sb.disabled = false; }); };
+  app.querySelector('#b-setup2').onclick = () => go('setup');
+  const goBtn = app.querySelector('#b-go');
+  if (goBtn) goBtn.onclick = async () => {
+    if (B.cur < B.history.length - 1 && !await ask(`${B.history[B.cur + 1].label}以降のターンを置き換えます。よろしいですか？`)) return;
+    const next = resolve1(s, actsFromPlan(s, plan));
+    B.history = B.history.slice(0, B.cur + 1); B.history.push(next); B.cur++;
+    for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
+    save('battle', B); renderBattle();
+  };
+}
+// ---- 画面内の確認ダイアログ（アプリ内ブラウザでも動くよう confirm() の代わり）
+function ask(msg) {
+  return new Promise(res => {
+    const bg = document.createElement('div'); bg.className = 'ask-bg';
+    bg.innerHTML = `<div class="ask"><div class="ask-msg">${esc(msg)}</div><div class="ask-btns"><button type="button" data-a="0">キャンセル</button><button type="button" class="primary" data-a="1">OK</button></div></div>`;
+    const done = v => { bg.remove(); document.removeEventListener('keydown', key); res(v); };
+    const key = e => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+    bg.onclick = e => { if (e.target === bg) done(false); const a = e.target.dataset?.a; if (a) done(a === '1'); };
+    document.addEventListener('keydown', key);
+    document.body.appendChild(bg); bg.querySelector('.primary').focus();
+  });
+}
+// ---- 局面の手動変更（天気・フィールド・壁・ランク・HP・状態異常）
+let editorOpen = false;
+const STJ_ALL = { '': 'なし', brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり' };
+function editorHTML(s) {
+  const sel = (key, opts, cur) => `<select data-e="${key}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const chk = (key, on, label) => `<label class="ck"><input type="checkbox" data-e="${key}" ${on ? 'checked' : ''}>${esc(label)}</label>`;
+  const turns = { 1: '残1', 2: '残2', 3: '残3', 4: '残4', 5: '残5', 6: '残6', 7: '残7', 8: '残8' };
+  const ranks = {}; for (let v = 6; v >= -6; v--) ranks[v] = v > 0 ? `+${v}` : v === 0 ? '±0' : String(v);
+  const f = s.field;
+  const sideBlock = side => {
+    const d = s.sides[side], m = active(s, side);
+    const fainted = m.fainted;
+    return `<div class="ed-side ${side}">
+      <div class="ed-h">${side === 'me' ? 'こちら' : '相手'}：${esc(jaSpecies(curSpecies(m)))}</div>
+      ${fainted ? '<div class="muted small">ひんし中（交代後に変更できます）</div>' : `
+      <div class="ed-ranks">${['atk', 'def', 'spa', 'spd', 'spe'].map(k => `<label>${STAT_S[k]}${sel(`${side}.boost.${k}`, ranks, m.boosts[k])}</label>`).join('')}</div>
+      <div class="ed-row"><label>HP <input type="number" data-e="${side}.hp" min="1" max="${m.maxHP}" value="${m.hp}" style="width:64px">/${m.maxHP}</label>
+        <label>状態 ${sel(`${side}.status`, STJ_ALL, m.status)}</label>
+        ${m.set.item && !C.MEGA_STONES?.[m.set.item] ? chk(`${side}.itemGone`, m.itemGone, '持ち物消費済') : ''}</div>`}
+      <div class="ed-row">${chk(`${side}.sr`, d.sr, 'ステロ')}<label>まきびし ${sel(`${side}.spikes`, { 0: 'なし', 1: '1層', 2: '2層', 3: '3層' }, d.spikes)}</label></div>
+      <div class="ed-row">${chk(`${side}.reflect`, d.reflect > 0, 'リフレクター')}${chk(`${side}.lightscreen`, d.lightscreen > 0, 'ひかりのかべ')}${chk(`${side}.auroraveil`, d.auroraveil > 0, 'オーロラベール')}${chk(`${side}.tailwind`, d.tailwind > 0, 'おいかぜ')}</div>
+    </div>`;
+  };
+  return `<details class="editor" id="ed" ${editorOpen ? 'open' : ''}>
+    <summary>⚙ 天候・フィールド・ランクなどを手動で変える（いまの局面に反映）</summary>
+    <div class="ed-row">
+      <label>天候 ${sel('weather', { '': 'なし', Sun: 'はれ', Rain: 'あめ', Sand: 'すなあらし', Snow: 'ゆき' }, f.weather)}</label>
+      ${f.weather ? sel('weatherT', turns, f.weatherT) : ''}
+      <label>フィールド ${sel('terrain', { '': 'なし', Electric: 'エレキ', Grassy: 'グラス', Psychic: 'サイコ', Misty: 'ミスト' }, f.terrain)}</label>
+      ${f.terrain ? sel('terrainT', turns, f.terrainT) : ''}
+      ${chk('trickRoom', f.trickRoom > 0, 'トリックルーム')}
+      <button id="ed-reset" type="button">ランクを全部±0に</button>
+    </div>
+    <div class="ed-sides">${sideBlock('me')}${sideBlock('opp')}</div>
+    <div class="muted small">変更するとダメージ・素早さ・推奨行動がすぐ再計算されます。ログに「手動変更」と残ります。</div>
+  </details>`;
+}
+function applyEdit(s, key, val) {
+  const f = s.field; const note = t => s.log.push(`（手動変更：${t}）`);
+  const p = key.split('.');
+  if (key === 'weather') { f.weather = val; f.weatherT = val ? 5 : 0; return note(`天候→${val ? WEATHER_JA[val] : 'なし'}`); }
+  if (key === 'weatherT') { f.weatherT = +val; return note(`天候の残り→${val}ターン`); }
+  if (key === 'terrain') { f.terrain = val; f.terrainT = val ? 5 : 0; return note(`フィールド→${val ? TERRAIN_JA[val] : 'なし'}`); }
+  if (key === 'terrainT') { f.terrainT = +val; return note(`フィールドの残り→${val}ターン`); }
+  if (key === 'trickRoom') { f.trickRoom = val ? 5 : 0; return note(`トリックルーム${val ? 'あり' : 'なし'}`); }
+  const [side, k, sub] = p; const d = s.sides[side], m = active(s, side), who = sideJa(side);
+  if (k === 'boost') { m.boosts[sub] = +val; return note(`${who}の${STAT_JA[sub]}ランク→${+val > 0 ? '+' : ''}${val}`); }
+  if (k === 'hp') { if (String(val).trim() === '' || isNaN(+val)) return; const v = Math.max(1, Math.min(m.maxHP, Math.round(+val) || 1)); m.hp = v; return note(`${who}のHP→${v}/${m.maxHP}`); }
+  if (k === 'status') { m.status = val; m.sleep = val === 'slp' ? 2 : 0; m.toxN = val === 'tox' ? 1 : 0; return note(`${who}の状態→${STJ_ALL[val]}`); }
+  if (k === 'itemGone') { m.itemGone = !!val; return note(`${who}の持ち物${val ? '消費済' : 'あり'}`); }
+  if (k === 'sr') { d.sr = !!val; return note(`${who}の場のステロ${val ? 'あり' : 'なし'}`); }
+  if (k === 'spikes') { d.spikes = +val; return note(`${who}の場のまきびし→${val}層`); }
+  if (['reflect', 'lightscreen', 'auroraveil'].includes(k)) { d[k] = val ? 5 : 0; return note(`${who}の${{ reflect: 'リフレクター', lightscreen: 'ひかりのかべ', auroraveil: 'オーロラベール' }[k]}${val ? 'あり' : 'なし'}`); }
+  if (k === 'tailwind') { d.tailwind = val ? 4 : 0; return note(`${who}のおいかぜ${val ? 'あり' : 'なし'}`); }
+}
+function fieldText(s) {
+  const f = [];
+  if (s.field.weather) f.push(`天気：${WEATHER_JA[s.field.weather]}（残${s.field.weatherT}）`);
+  if (s.field.terrain) f.push(`${TERRAIN_JA[s.field.terrain]}（残${s.field.terrainT}）`);
+  if (s.field.trickRoom) f.push(`トリックルーム（残${s.field.trickRoom}）`);
+  for (const side of ['me', 'opp']) {
+    const d = s.sides[side], x = [];
+    if (d.sr) x.push('ステロ'); if (d.spikes) x.push(`まきびし${d.spikes}`); if (d.reflect) x.push(`リフレクター${d.reflect}`); if (d.lightscreen) x.push(`ひかりのかべ${d.lightscreen}`); if (d.auroraveil) x.push(`オーロラベール${d.auroraveil}`); if (d.tailwind) x.push(`おいかぜ${d.tailwind}`);
+    if (x.length) f.push(`${sideJa(side)}の場：${x.join('・')}`);
+  }
+  return f.length ? f.map(t => `<span class="pill">${esc(t)}</span>`).join('') : '<span class="muted">場の状態：なし</span>';
+}
+function hpBar(mon) { const r = mon.hp / mon.maxHP; return `<div class="hpbar"><i class="${r <= 0.25 ? 'low' : r <= 0.5 ? 'mid' : ''}" style="width:${r * 100}%"></i></div>`; }
+function sideHTML(s, side) {
+  const sd = s.sides[side], mon = active(s, side);
+  const st = (() => { try { return calcMon(s, side, mon).stats; } catch { return null; } })();
+  const boosts = Object.entries(mon.boosts).filter(([, v]) => v).map(([k, v]) => `${STAT_JA[k]}${v > 0 ? '+' : ''}${v}`).join(' ');
+  const STJ = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: 'ねむり' };
+  return `<div class="side ${side}">
+    <div class="small muted">${side === 'me' ? 'こちら' : '相手（想定）'}</div>
+    <div class="active">${spriteHTML(curSpecies(mon), 'big')}
+      <div style="flex:1">
+        <b style="font-size:16px">${esc(jaSpecies(curSpecies(mon)))}</b> ${typesHTML(curSpecies(mon))}
+        ${hpBar(mon)}
+        <div>HP <b>${mon.hp}</b>/${mon.maxHP}（${Math.round(mon.hp / mon.maxHP * 1000) / 10}%）${mon.status ? ` <span class="pill" style="color:var(--warn)">${STJ[mon.status]}</span>` : ''}${mon.fainted ? ' <span class="ko">ひんし</span>' : ''}</div>
+        <div class="small muted">${esc(jaAbility(curAbility(mon)))}／${esc(jaItem(curItem(mon)))}${mon.itemGone ? '（消費済）' : ''}／${esc(jaNature(mon.set.nature))}</div>
+        <div class="small muted">${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : ''}</div>
+        ${boosts ? `<div class="boosts">${esc(boosts)}</div>` : ''}
+      </div></div>
+    <div class="bench">${sd.team.map((m, i) => `<div class="b ${m.fainted ? 'ko' : ''}" style="${i === sd.active ? 'outline:1px solid var(--line);border-radius:6px' : ''}">${spriteHTML(curSpecies(m), 'small')}<span>${esc(jaSpecies(curSpecies(m)))}</span><span>${Math.round(m.hp / m.maxHP * 100)}%</span></div>`).join('')}</div>
+  </div>`;
+}
+function defaultPlan(s) {
+  const p = {};
+  for (const side of ['me', 'opp']) {
+    const sd = s.sides[side];
+    const firstAlive = sd.team.findIndex((m, i) => !m.fainted && i !== sd.active);
+    if (s.pending) { if (s.pending[side]) p[side] = { type: 'switch', to: firstAlive }; continue; }
+    p[side] = { type: 'move', move: '', mega: canMega(s, side) && (side === 'me' || active(s, side).set.useMega !== false) };
+  }
+  if (!s.pending) { const sim = previewState(s, p); for (const side of ['me', 'opp']) p[side].move = moveOptions(sim, side)[0]?.name || ''; }
+  // 交代先の推奨：相手の最有力技を一番軽く受ける控え
+  if (s.pending) for (const side of Object.keys(s.pending)) { const r = switchOptions(s, side, null)[0]; if (r) p[side].to = r.idx; }
+  return p;
+}
+function actsFromPlan(s, plan) {
+  const a = {};
+  for (const side of ['me', 'opp']) a[side] = plan[side] || { type: 'none' };
+  return a;
+}
+// 控えに交代した場合、相手の（選択中の）技を受けるとどうなるか
+function switchOptions(s, side, foeMove) {
+  const sd = s.sides[side], foe = other(side);
+  const foeMon = active(s, foe);
+  const out = [];
+  sd.team.forEach((m, idx) => {
+    if (m.fainted || idx === sd.active) return;
+    const sim = clone(s); sim.sides[side].active = idx;
+    const incoming = active(sim, side);
+    let mv = foeMove;
+    if (!mv && !foeMon.fainted) mv = moveOptions(sim, foe)[0]?.name;
+    const r = mv && !foeMon.fainted ? damageInfo(sim, foe, foeMon, incoming, mv) : null;
+    const best = !foeMon.fainted ? bestHit(sim, side, incoming, foeMon) : { pct: 0, move: '' };
+    out.push({ idx, mon: m, mv, r, best, taken: r ? r.value / incoming.maxHP : 0 });
+  });
+  return out.sort((a, b) => a.taken - b.taken);
+}
+// 計画中のメガシンカを反映した状態（ダメージ表示用）
+function previewState(s, plan) {
+  const sim = clone(s);
+  for (const x of ['me', 'opp']) if (!s.pending && plan[x]?.type === 'move' && plan[x].mega && canMega(sim, x)) active(sim, x).mega = true;
+  return sim;
+}
+function actionsHTML(s0, plan) {
+  const s = previewState(s0, plan);
+  const col = side => {
+    const p = plan[side] || {};
+    const mon = active(s, side), foe = active(s, other(side));
+    const title = side === 'me' ? 'こちらの行動' : '相手の行動（想定）';
+    let h = `<div class="panel" style="border-top:3px solid var(--${side})"><h3>${title}</h3>`;
+    if (s.pending && !s.pending[side]) return h + '<div class="muted">待機（相手の交代先選び）</div></div>';
+    if (!s.pending) {
+      if (canMega(s0, side)) h += `<label class="megabtn ${p.mega ? 'on' : ''}"><input type="checkbox" data-mega="${side}" ${p.mega ? 'checked' : ''}><span>${p.mega ? '✓ このターンにメガシンカする' : 'メガシンカしない（押すとメガシンカ）'}</span><span class="small">${esc(jaSpecies(megaForm(mon.set)))}${p.mega ? '・下の表はメガシンカ後で計算' : ''}</span></label>`;
+      const rec = moveOptions(s, side)[0]?.name;
+      const dm = displayMoves(s, side);
+      const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
+      const opts = dm.names.map(n => byName[n]).filter(Boolean);
+      h += `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}へ</th><th class="num">確定数</th><th>判断</th></tr>`;
+      opts.forEach((o, k) => {
+        const sel = p.type === 'move' && p.move === o.name;
+        const i = o.info;
+        const dmgCell = !i ? '-' : i.status ? `<span class="muted">変化技</span>` : (() => {
+          const lo = i.min / foe.maxHP * 100, hi = i.max / foe.maxHP * 100, v = i.value / foe.maxHP * 100;
+          return `<div class="dmgbar ${side}"><i style="left:${Math.min(lo, 100)}%;width:${Math.max(0, Math.min(hi, 100) - Math.min(lo, 100))}%;"></i><b style="left:0;width:${Math.min(v, 100)}%;opacity:.55"></b></div>
+            <span class="small"><b>${Math.round(v * 10) / 10}%</b>（${Math.round(lo * 10) / 10}〜${Math.round(hi * 10) / 10}%）${i.note ? ' ' + i.note : ''}</span>`;
+        })();
+        const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
+        if (k === dm.splitAt && k < opts.length) h += `<tr class="sep"><td></td><td colspan="5" class="small muted">▼ 登録していない技（使用率順・試し用）</td></tr>`;
+        const tag = dm.tags[o.name];
+        h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
+          <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
+          <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
+          <td class="num">${o.pct != null ? o.pct + '%' : '-'}</td>
+          <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
+      });
+      h += '</table>';
+
+    }
+    // 交代
+    const foeAct = plan[other(side)];
+    const foeMove = !s.pending && foeAct?.type === 'move' ? foeAct.move : null;
+    const sw = switchOptions(s, side, foeMove);
+    if (sw.length) {
+      h += `<h3 style="margin-top:10px">${s.pending ? '交代先を選ぶ' : '交代'}</h3><table class="moves">
+        <tr><th></th><th>控え</th><th>受けるダメージ${foeMove ? `（${esc(jaMove(foeMove))}）` : ''}</th><th>交代後の最大打点</th></tr>`;
+      sw.forEach((o, k) => {
+        const sel = p.type === 'switch' && p.to === o.idx;
+        const pctTaken = o.r ? Math.round(o.r.value / o.mon.maxHP * 1000) / 10 : 0;
+        h += `<tr class="${sel ? 'sel' : ''}" data-act="${side}|switch|${o.idx}"><td>${sel ? '●' : '○'}${k === 0 ? '<span class="star" title="一番軽く受けられる">★</span>' : ''}</td>
+          <td>${spriteHTML(curSpecies(o.mon), 'small')} ${esc(jaSpecies(curSpecies(o.mon)))} <span class="muted small">HP${Math.round(o.mon.hp / o.mon.maxHP * 100)}%</span></td>
+          <td>${o.r ? `${o.r.status ? '変化技' : `<b>${pctTaken}%</b>（残り${Math.max(0, Math.round((o.mon.hp - o.r.value) / o.mon.maxHP * 100))}%）${o.r.value >= o.mon.hp ? ' <span class="ko">倒される</span>' : ''}`}` : '-'}${o.mv && !foeMove ? `<div class="small muted">${esc(jaMove(o.mv))}想定</div>` : ''}</td>
+          <td>${o.best.move ? `${esc(jaMove(o.best.move))} ${o.best.pct}%` : '-'}</td></tr>`;
+      });
+      h += '</table>';
+    }
+    return h + '</div>';
+  };
+  return `<div class="actions">${col('me')}${col('opp')}</div>`;
+}
+
+init().catch(e => { document.getElementById('app').innerHTML = `<div class="warnbox">読み込みに失敗しました：${esc(e.message)}<br>起動用のファイル（起動.command）から開いてください。</div>`; console.error(e); });
+
+// テスト用に内部関数を公開
+window.PCS = { solveGame, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
