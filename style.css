@@ -344,3 +344,46 @@ table.luck tr:hover{background:none;cursor:default}
 .import-row.warn{border-color:#eab308}
 .import-row .imp-main{flex:1;min-width:0}
 .warn-text{color:#eab308}
+.solve-busy{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;background:var(--track)}
+/* ---- 見やすさの修正（2026-12-13 第三者チェック） */
+.nw{white-space:nowrap}
+h3.sec{margin-top:18px;padding-left:8px;border-left:4px solid var(--line)}
+h3.sec.me{border-left-color:#3b82f6}
+h3.sec.opp{border-left-color:#ef4444}
+h3.sec .small{margin-left:6px;font-weight:400}
+.mx-sumline{margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--track);font-size:13px}
+.mx-wrap{overflow-x:auto}
+.matrix tr.picked th{box-shadow:inset 3px 0 0 #3b82f6}
+.result.ref{font-size:15px;text-align:left;opacity:.85}
+.chip .pno{display:inline-block;min-width:1.1em;text-align:center}
+.chip .pno:empty{width:0;min-width:0}
+.chips .chip.mine .pno{min-width:1.1em}
+.timeline{mask-image:linear-gradient(to right,#000 92%,transparent);-webkit-mask-image:linear-gradient(to right,#000 92%,transparent)}
+.moves td:nth-child(2) .pill{white-space:nowrap}
+.card .head button{white-space:nowrap}
+@media (max-width:700px){
+  .moves{font-size:12px}
+  .moves{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .moves td:nth-child(2){min-width:96px}
+  .moves td:nth-child(4){min-width:110px}
+  .moves td:nth-child(6){min-width:80px}
+  .moves .dmgline{display:none}
+  .moves td:nth-child(6),.moves th:nth-child(6){max-width:90px}
+  .matrix{font-size:11px}
+  .matrix .mx-detail{display:none}
+  .matrix th .sprite,.matrix th img{display:none}
+  .matrix .mx-why{font-size:10px}
+  .card .head{flex-wrap:wrap}
+  .card .head > .grid{grid-auto-flow:column;grid-template-columns:repeat(3,1fr);width:100%}
+  .pick4-grid{grid-template-columns:1fr!important}
+  .ps,.note summary{min-height:34px;display:inline-flex;align-items:center}
+  .presets{display:flex;flex-wrap:wrap;gap:4px}
+  .logo{font-size:22px!important}
+  .orbs{display:grid!important;grid-template-columns:repeat(3,auto);justify-content:center}
+  .kv > div,.kv select{min-width:0}
+}
+@media (max-width:700px){
+  .matrix tr.picked th .pill{display:none}
+  .matrix th,.matrix td{padding:3px 3px}
+  .matrix .mx-v{font-size:13px}
+}

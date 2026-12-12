@@ -90,7 +90,9 @@ function calcName(name) {
   for (const suf of ['Both', 'Shield', 'Curly', 'Male', 'Disguised', 'Average']) { const sp = gen.species.get(toID(name + suf)); if (sp) return sp.name; }
   return name;
 }
-function jaSpecies(name) {
+// フォルム名は短く・全角カッコに（例：ゾロアーク(ヒスイのすがた) → ゾロアーク（ヒスイ））
+function jaSpecies(name) { const r = jaSpeciesRaw(name); return r.replace(/\((.+?)\)$/, (_, f) => `（${f.replace(/のすがた$|のもよう$|フォルム$/, '')}）`); }
+function jaSpeciesRaw(name) {
   if (!name) return '';
   const id = toID(name);
   if (/^aegislash/.test(id)) return 'ギルガルド';
@@ -146,7 +148,7 @@ const kata = t => t.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(
 const norm = t => kata(String(t || '').toLowerCase().normalize('NFKC')).replace(/[\s・\-]/g, '');
 
 function speciesOptions() {
-  return SPECIES_LIST.map(n => { const u = usageById[toID(n)]; return { value: n, label: jaSpecies(n), sub: u ? `${u.rank}位` : '', html: spriteHTML(n, 'small') + esc(jaSpecies(n)) + ' ' + typesHTML(n) }; });
+  return SPECIES_LIST.map(n => { const u = usageById[toID(n)]; return { value: n, label: jaSpecies(n), sub: u?.rank ? `${u.rank}位` : '', html: spriteHTML(n, 'small') + esc(jaSpecies(n)) + ' ' + typesHTML(n) }; });
 }
 function learnable(species) {
   let ls = LEARN[toID(species)];
@@ -269,7 +271,11 @@ function cleanSet(x) {
   if (!x || typeof x !== 'object' || typeof x.species !== 'string' || !gen.species.get(toID(x.species))) return null;
   const s = { ...x };
   const sp = emptySP(); for (const k of STATS) sp[k] = Math.max(0, Math.min(RULE.statPoints.perStat, parseInt(x.sp?.[k]) || 0));
+  // 合計の上限を超えていたら、後ろ（すばやさ→とくぼう…）から削る
+  let over = STATS.reduce((t, k) => t + sp[k], 0) - RULE.statPoints.total;
+  for (const k of [...STATS].reverse()) { if (over <= 0) break; const d = Math.min(sp[k], over); sp[k] -= d; over -= d; }
   s.sp = sp;
+  if (Array.isArray(x.pick4)) { s.pick4 = x.pick4.slice(0, 4).map(m => typeof m === 'string' && gen.moves.get(toID(m)) ? m : ''); while (s.pick4.length < 4) s.pick4.push(''); }
   s.moves = (Array.isArray(x.moves) ? x.moves : []).map(m => typeof m === 'string' && gen.moves.get(toID(m)) ? m : '');  // 相手の型は候補10技を持つので切らない
   while (s.moves.length < 4) s.moves.push('');
   for (const k of ['ability', 'item', 'nature']) if (typeof s[k] !== 'string') s[k] = '';
@@ -334,11 +340,11 @@ function renderTitle() {
     <div class="sub">シングル 6→3 ／ 相手の動きを想定してターンを進める“机上対戦”</div>
     <div class="menu">
       ${(() => {
-        const B = getBattle(); if (!B) return getTeam().some(Boolean) ? '<button class="primary" id="t-new">▶ シミュレーションを始める</button>' : '<button class="primary" id="t-team0">① まずマイパーティを作る</button><button id="t-new">▶ シミュレーションを始める</button>';
+        const B = getBattle(); if (!B) return getTeam().some(Boolean) ? '<button class="primary" id="t-new">▶ シミュレーションを始める</button>' : '<button class="primary" id="t-team0">① まずマイパーティを作る</button>';
         const h = B.history[B.cur] || B.history[B.history.length - 1];
         const nm = side => h.sides[side].team.map(m => jaSpecies(m.set.species)).join('・');
         return `<button class="primary" id="t-battle">▶ 続きから<div class="small" style="font-weight:400;opacity:.85">${esc(nm('me'))} vs ${esc(nm('opp'))}／${esc(h.label)}${h.over ? '（決着済み）' : ''}</div></button>
-      <button class="primary" id="t-new">＋ 新しくシミュを始める</button>`;
+      <button id="t-new">＋ 新しくシミュを始める</button>`;
       })()}
       <button id="t-setup">選出・相手の想定を決める</button>
       <button id="t-team">マイパーティを編集</button>
@@ -355,7 +361,7 @@ function renderTitle() {
   </div>`;
   const tb = app.querySelector('#t-battle'); if (tb) tb.onclick = () => go('battle');
   const t0b = app.querySelector('#t-team0'); if (t0b) t0b.onclick = () => go('team');
-  app.querySelector('#t-new').onclick = async () => {
+  const tNew = app.querySelector('#t-new'); if (tNew) tNew.onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュを終了して、新しく始めますか？（選出画面へ進みます。パーティと選出の設定は残ります）')) return;
     localStorage.removeItem(K('battle')); go('setup');
   };
@@ -374,14 +380,14 @@ function renderTeam() {
   app.innerHTML = `
     <div class="row" style="justify-content:space-between"><h2>マイパーティ（${team.filter(Boolean).length}/${RULE.teamSize}体）</h2>
       ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
-    ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
+    ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物を持たせられるのは1体だけです：${[...new Set(dupItems)].map(it => `${jaItem(it)}（${team.filter(t => t?.item === it).map(t => jaSpecies(t.species)).join('・')}）`).join('、')}（このルールでは不可）</div><br>` : ''}
     ${BOX_PICK != null ? `<div class="boxpick-bar">ボックスの<b>${esc(jaSpecies(getBox()[BOX_PICK]?.species || ''))}</b>と入れ替えるパーティのポケモンを押してください <button type="button" id="box-cancel" class="small">やめる</button></div>` : ''}
     <div class="import-bar"><button type="button" id="t-import">📷 ゲームのスクショから登録</button><input type="file" id="t-import-file" accept="image/*" multiple hidden>
       <span class="small muted">ゲームの「能力」と「ステータス」の画面を2枚まとめて選ぶ</span></div>
     <div id="import-out">${importHTML()}</div>
     <div class="grid teamgrid ${BOX_PICK != null ? 'picking' : ''}">${team.map((s, i) => teamCard(s, i)).join('')}</div>
     ${boxHTML(team)}`;
-  team.forEach((s, i) => bindTeamCard(i));
+  team.forEach((s, i) => bindTeamCard(i, team));
   bindBox(team);
   bindImport(team);
 }
@@ -592,7 +598,7 @@ function buildDraft({ ab, st, errs }) {
     const set = usageSet(species);
     if (a) {
       const abName = a.ability.find(n => legal.includes(n));
-      if (abName) set.ability = abName; else warn.push('特性が読めなかったので、よく使われる特性にしました');
+      if (abName) set.ability = abName; else if (legal.length === 1) set.ability = legal[0]; else warn.push('特性が読めなかったので、よく使われる特性にしました');
       set.item = a.item || ''; if (!a.item) warn.push('持ち物が読めなかった（持っていないなら問題なし）');
       set.moves = [...new Set(a.moves)].slice(0, 4); while (set.moves.length < 4) set.moves.push('');
       if (set.moves.filter(Boolean).length < 4) warn.push(`技が${set.moves.filter(Boolean).length}つしか読めませんでした`);
@@ -659,20 +665,22 @@ function boxHTML(team) {
 function bindBox(team) {
   const box = getBox();
   const saveBoth = () => { save('team', team); save('box', box); BOX_PICK = null; renderTeam(); };
-  const swapIn = (k, slot) => { const out = team[slot]; team[slot] = box[k]; if (out) box[k] = out; else box.splice(k, 1); saveBoth(); };
+  if (BOX_PICK != null && !box[BOX_PICK]) BOX_PICK = null;
+  const swapIn = (k, slot) => { if (!Number.isInteger(k) || !box[k] || !Number.isInteger(slot)) return; dropPickSlot(slot); const out = team[slot]; team[slot] = box[k]; if (out) box[k] = out; else box.splice(k, 1); saveBoth(); };
   document.querySelectorAll('.boxcard').forEach(el => {
     const k = +el.dataset.box;
-    el.querySelector('.bx-in').onclick = () => { const empty = team.findIndex(x => !x); if (empty >= 0) swapIn(k, empty); else { BOX_PICK = k; renderTeam(); } };
+    el.querySelector('.bx-in').onclick = e => { e.stopPropagation(); if (e.currentTarget.disabled) return; e.currentTarget.disabled = true; const empty = team.findIndex(x => !x); if (empty >= 0) swapIn(k, empty); else { BOX_PICK = k; renderTeam(); } };
     el.querySelector('.bx-del').onclick = async () => { if (!await ask(`ボックスの${jaSpecies(box[k].species)}を削除しますか？（元に戻せません）`)) return; box.splice(k, 1); saveBoth(); };
     el.ondragstart = e => { e.dataTransfer.setData('text/plain', 'box:' + k); };
   });
   const cancel = document.getElementById('box-cancel'); if (cancel) cancel.onclick = () => { BOX_PICK = null; renderTeam(); };
   document.querySelectorAll('.teamgrid > .card').forEach((card, slot) => {
-    if (BOX_PICK != null) card.onclick = e => { e.preventDefault(); e.stopPropagation(); swapIn(BOX_PICK, slot); };
+    // 入れ替え待ちの間は、カードの中のボタン・入力より先にクリックを受け取る（中のボタンは動かさない）
+    if (BOX_PICK != null) card.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); swapIn(BOX_PICK, slot); }, true);
     card.ondragover = e => { e.preventDefault(); card.classList.add('over'); };
     card.ondragleave = () => card.classList.remove('over');
     card.ondrop = e => { e.preventDefault(); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith('box:')) swapIn(+v.slice(4), slot); };
-    const out = card.querySelector('.t-tobox'); if (out) out.onclick = () => { box.push(team[slot]); team[slot] = null; saveBoth(); };
+    const out = card.querySelector('.t-tobox'); if (out) out.onclick = e => { e.stopPropagation(); if (!team[slot]) return; dropPickSlot(slot); box.push(team[slot]); team[slot] = null; saveBoth(); };
   });
 }
 // ---- 特化ボタン（能力ポイントと性格をワンタッチで変更）
@@ -722,7 +730,7 @@ function bindPresets(root, set, commit) {
   root.querySelectorAll('.ps').forEach(b => b.onclick = () => { applyPreset(set, b.dataset.pg, b.dataset.pid); commit(); });
 }
 function teamCard(s, i) {
-  if (!s) return `<div class="card"><div class="head">${spriteHTML('', '')}<input data-i="${i}" class="t-species" placeholder="${i + 1}体目：クリックして選ぶ／名前の一部を入力"></div></div>`;
+  if (!s) return `<div class="card"><div class="head">${spriteHTML('', '')}<input data-i="${i}" class="t-species" placeholder="${i + 1}体目：押して選ぶ／名前で検索"></div></div>`;
   const st = statsOf(s);
   const mega = megaForm(s);
   const stM = mega ? statsOf(s, true) : null;
@@ -732,7 +740,7 @@ function teamCard(s, i) {
   return `<div class="card" data-i="${i}">
     <div class="head">${spriteHTML(s.species)}
       <div style="flex:1"><input class="t-species" data-i="${i}" value="${esc(jaSpecies(s.species))}">
-      <div>${typesHTML(s.species)} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
+      <div>${typesHTML(s.species)} ${u?.rank ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <div class="grid" style="gap:4px">
         <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">定番の型</button>
         <button class="t-tobox small" type="button" title="パーティから外してボックスにしまう">ボックスへ</button>
@@ -743,7 +751,7 @@ function teamCard(s, i) {
       <label>持ち物</label><input class="t-item" value="${esc(s.item ? jaItem(s.item) : 'なし')}">
       <label>性格</label><select class="t-nature">${natures.map(n => `<option value="${n}" ${n === s.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
     </div>
-    <label>能力ポイント（ダブルクリックで最大⇔0／合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}、1つ最大${RULE.statPoints.perStat}）</label>
+    <label>能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}、1つ最大${RULE.statPoints.perStat}）</label>
     <div class="sptable">
       ${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="t-sp" data-k="${k}" value="${s.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}${stM ? `<div class="muted small">メガ ${stM[k]}</div>` : ''}</div></div>`).join('')}
     </div>
@@ -753,14 +761,19 @@ function teamCard(s, i) {
     ${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（特性 ${esc(jaAbility(Object.values(gen.species.get(toID(mega))?.abilities || {})[0]))}）</div>` : ''}
   </div>`;
 }
-function bindTeamCard(i) {
-  const team = getTeam();
+// 選出はパーティの番号で覚えているので、その番号のポケモンが変わったら選出から外す
+function dropPickSlot(slot) {
+  const st = load('setup', null); if (!st || !Array.isArray(st.myPick)) return;
+  const n = st.myPick.length; st.myPick = st.myPick.filter(p => p !== slot); if (st.myPick.length !== n) save('setup', st);
+}
+function bindTeamCard(i, team = getTeam()) {
+  // パーティは全カード・ボックスで1つを共有（別々に読み込むと、先に変えたカードの内容が上書きで消える）
   const root = document.querySelector(`.teamgrid > :nth-child(${i + 1})`);
   const commit = (rerender = true) => { save('team', team); if (rerender) renderTeam(); };
-  attachCombo(root.querySelector('.t-species'), speciesOptions, n => { if (!n) return; team[i] = usageSet(n); commit(); });
+  attachCombo(root.querySelector('.t-species'), speciesOptions, n => { if (!n) return; if (team[i]?.species !== n) dropPickSlot(i); team[i] = usageSet(n); commit(); });
   const s = team[i]; if (!s) return;
-  root.querySelector('.t-usage').onclick = () => { team[i] = usageSet(s.species); commit(); };
-  root.querySelector('.t-clear').onclick = () => { team[i] = null; commit(); };
+  root.querySelector('.t-usage').onclick = async () => { if (!await ask(`${jaSpecies(s.species)}の今の型を、使用率1位の型で上書きしますか？`)) return; team[i] = usageSet(s.species); commit(); };
+  root.querySelector('.t-clear').onclick = async () => { if (!await ask(`${jaSpecies(s.species)}をパーティから外しますか？（型は消えます。残したいときは「ボックスへ」）`)) return; dropPickSlot(i); team[i] = null; commit(); };
   root.querySelector('.t-ability').onchange = e => { s.ability = e.target.value; commit(false); };
   root.querySelector('.t-nature').onchange = e => { s.nature = e.target.value; commit(); };
   bindPresets(root, s, () => commit());
@@ -833,7 +846,7 @@ function calcMoveList(c) {
     const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit'].includes(toID(n))) continue;
     const r = calcOne(c, n); if (r && r.max > (best?.v ?? shown)) best = { n, v: r.max };
   }
-  if (best) add(best.n, '最大打点（採用率外）');
+  if (best) add(best.n, 'データ外で一番強い技');
   return names;
 }
 function calcSideHTML(c, role) {
@@ -850,7 +863,7 @@ function calcSideHTML(c, role) {
       ${opps.length ? `<div><span class="small muted">相手の想定から</span><div class="chips">${chips(opps, 'opp')}</div></div>` : ''}</div>` : ''}
     <div class="head">${spriteHTML(calcSpecies(x))}
       <div style="flex:1"><input class="c-species" value="${esc(jaSpecies(x.species))}">
-      <div>${typesHTML(calcSpecies(x))} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
+      <div>${typesHTML(calcSpecies(x))} ${u?.rank ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>定番の型</button>
     </div>
     ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>メガシンカ</span><span class="small">→ ${esc(jaSpecies(mega))}</span></label>` : ''}
@@ -861,7 +874,7 @@ function calcSideHTML(c, role) {
       <label>状態</label><select class="c-status">${Object.entries(STJ_ALL).map(([v, l]) => `<option value="${v}" ${v === (x.status || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label>残りHP</label><div><input type="number" class="c-hp" min="1" max="100" value="${x.hpPct ?? 100}" style="width:64px"> %</div>
     </div>
-    <label class="small muted">能力ポイント（ダブルクリックで最大⇔0／合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}）</label>
+    <label class="small muted">能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}）</label>
     <div class="sptable">${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="c-sp" data-k="${k}" value="${x.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}</div></div>`).join('')}</div>
     ${presetHTML()}
     <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_S[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>
@@ -888,8 +901,8 @@ function renderCalc() {
   </div></div>
   <div class="panel" id="c-result" style="margin-top:12px;scroll-margin-top:90px">
     <div class="row" style="justify-content:space-between"><h3>${esc(jaSpecies(calcSpecies(c.atk)))} → ${esc(defName)}（HP ${rows[0]?.r.curHP ?? '-'}/${rows[0]?.r.maxHP ?? '-'}）</h3>
-      <div class="row" style="gap:6px"><input id="c-addmove" placeholder="技を追加（クリックで候補）" style="width:220px"></div></div>
-    <table class="moves calcres"><tr><th>技</th><th>採用率など</th><th class="num">威力</th><th>${esc(defName)}の残りHP</th><th class="num">確定数</th><th class="num">ダメージ量</th></tr>
+      <div class="row" style="gap:6px"><input id="c-addmove" placeholder="技を追加（押すと候補）" style="width:220px"></div></div>
+    <table class="moves calcres"><tr><th>技</th><th>採用率</th><th class="num">威力</th><th>${esc(defName)}の残りHP</th><th class="num">確定数</th><th class="num">ダメージ量</th></tr>
     ${rows.map(({ n, tag, r }) => {
       const lo = r.min / r.maxHP * 100, hi = r.max / r.maxHP * 100;
       const ko = koText(r.rolls, r.curHP, r.sash);
@@ -964,24 +977,33 @@ function renderSetup() {
     <div class="panel">
       <h3>こちらの選出（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
       <div class="small muted">マイパーティから</div>
-      <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}${setup.myPick.includes(i) ? `<b>${pickNo(i)}</b>` : ''} ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
-      <div class="small muted" style="margin-top:8px">パーティ外のポケモンで試す（使用率一覧・よく使われる型で入る）</div>
+      <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}<b class="pno">${setup.myPick.includes(i) ? ['①','②','③','④','⑤','⑥'][pickNo(i) - 1] : ''}</b> ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
+      <details class="note freepick" ${qm || myFree.length ? 'open' : ''}><summary>ⓘ パーティ外のポケモンで試す</summary><div class="small muted" style="margin:6px 0">使用率の一覧から選ぶと、よく使われる型で入ります</div>
       <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? `検索結果 ${filteredMe.length}件${filteredMe.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
-      <div class="chips" style="margin-top:8px">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${x ? `<b>${x.k + 1}</b>` : ''}${esc(jaSpecies(u.name))}</span>`; }).join('')}</div>
+      <div class="chips" style="margin-top:8px">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}<b class="pno">${x ? ['①','②','③','④','⑤','⑥'][x.k] : ''}</b>${esc(jaSpecies(u.name))}</span>`; }).join('')}</div></details>
     </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h3>相手の選出の想定（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
         <button id="s-rand" type="button" title="${setup.opp.length && setup.opp.length < RULE.pickSize ? '選んだポケモンとよく一緒に使われ、弱点を補えるポケモンを入れます' : '使用率トップ30からランダムに選びます'}">🎲 ${setup.opp.length && setup.opp.length < RULE.pickSize ? '相性補完で残りを埋める' : setup.opp.length ? 'ランダムに選び直す' : 'ランダムに選ぶ'}</button></div>
       <div class="row"><input id="s-q" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(q)}" style="flex:1"><span class="muted small">${q ? `検索結果 ${filtered.length}件${filtered.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
-      <div class="chips" style="margin-top:8px">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
+      <div class="chips" style="margin-top:8px">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
     </div>
   </div>
-  ${setup.myPick.length ? `<h3 style="margin-top:16px">こちらの選出の型（並び順＝出す順）</h3>
+  ${setup.myPick.length ? `<h3 class="sec me">こちらの${setup.myPick.length}体<span class="small muted">（並び順＝出す順）</span></h3>
   <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k) : '').join('')}</div>` : ''}
-  <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
+  <h3 class="sec opp">相手の${setup.opp.length || ''}体<span class="small muted">（最初は一番使われている型）</span></h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
-  <h3 style="margin-top:16px">1対1の有利・不利（だれを選出するかの目安）</h3>
-  <div class="small muted">こちらの${team.filter(Boolean).length + myFree.length}体それぞれが、想定した相手とタイマンで撃ち合ったら勝てるか</div>
+  ${(() => {
+    const w = [], cnt = (arr) => { const m = {}; arr.filter(Boolean).forEach(x => m[x] = (m[x] || 0) + 1); return Object.keys(m).filter(k => m[k] > 1); };
+    const mySp = setup.myPick.map(p => typeof p === 'object' ? p.species : team[p]?.species).filter(Boolean);
+    const dupMy = cnt(mySp.map(x => jaSpecies(x))); if (dupMy.length) w.push(`こちらの選出に同じポケモンが2体います：${dupMy.join('、')}`);
+    if (RULE.itemClause) {
+      const dupMi = cnt(setup.myPick.map(p => typeof p === 'object' ? p.item : team[p]?.item)); if (dupMi.length) w.push(`こちらの選出で同じ持ち物が2体：${dupMi.map(jaItem).join('、')}`);
+      const dupOi = cnt(setup.opp.map(o => o.item)); if (dupOi.length) w.push(`相手の想定で同じ持ち物が2体：${dupOi.map(jaItem).join('、')}（実際の対戦ではありえない組み合わせ）`);
+    }
+    return w.length ? `<div class="warnbox">⚠︎ ${w.join('<br>⚠︎ ')}</div>` : '';
+  })()}
+  <h3 class="sec">1対1の相性<span class="small muted">（だれを選出するかの目安）</span></h3>
   ${noteHTML('表の見方', ['有利＝お互い一番強い技を撃ち合うと、こちらが先に倒せる。不利＝先に倒される。五分＝同じ発数で同速など', '「こちら2発・相手3発で倒す」＝こちらは2回当てれば倒せて、相手はこちらを倒すのに3回かかる。同じ発数なら素早さが速いほうが勝つ', '小さい字＝それぞれの一番強い技と、1回で削れるHPの割合（こちらの技／相手の技）', '一番右＝有利な相手の数。多いほど選出しやすい', '交代・積み技・状態異常・持ち物の効果（きあいのタスキ等）は入れていないので、あくまで目安', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
   ${matrixHTML(team, setup)}
   ${(() => {
@@ -1109,7 +1131,7 @@ function partyPickCard(s, k) {
       <label>特性</label><div>${esc(jaAbility(s.ability))}</div>
       <label>持ち物</label><div>${esc(s.item ? jaItem(s.item) : 'なし')}</div>
       <label>性格</label><div>${esc(jaNature(s.nature))}</div>
-      <label>能力P</label><div>${line(s.sp)}</div>
+      <label>能力ポイント</label><div>${line(s.sp)}</div>
     </div>
     <div class="small"><b>実数値</b> ${line(st)}</div>
     ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
@@ -1121,14 +1143,14 @@ function oppCard(o, i, mine = false) {
   const st = statsOf(o);
   const mega = megaForm(o);
   const opt = (arr, cur, fn) => arr.map(x => `<option value="${esc(x.name)}" ${x.name === cur ? 'selected' : ''}>${esc(fn(x.name))}（${x.pct}%）</option>`).join('');
-  const moveSel = k => `<select class="o-move" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${o.moves[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${o.moves[k] && !u.moves.some(m => m.name === o.moves[k]) ? `<option selected value="${esc(o.moves[k])}">${esc(jaMove(o.moves[k]))}</option>` : ''}</select>`;
+  const moveSel = k => `<select class="o-move" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${o.moves[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${o.moves[k] && !u.moves.some(m => m.name === o.moves[k]) ? `<option selected value="${esc(o.moves[k])}">${esc(jaMove(o.moves[k]))}</option>` : ''}</select>`;
   return `<div class="card ${mine ? 'mine' : ''}" data-${mine ? 'mi' : 'oi'}="${i}">
-    <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${mine ? `${i + 1}番目${i === 0 ? '（先発）' : ''} ` : i === 0 ? '先発想定 ' : ''}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div></div>
+    <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${`${i + 1}番目${i === 0 ? '（先発）' : ''} `}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div></div>
     <div class="kv">
       <label>特性</label><select class="o-ability">${opt(u.abilities, o.ability, jaAbility)}</select>
       <label>持ち物</label><select class="o-item">${opt(u.items, o.item, jaItem)}</select>
       <label>性格</label><select class="o-nature">${opt(u.natures, o.nature, jaNature)}${u.natures.some(x => x.name === o.nature) ? '' : `<option value="${esc(o.nature)}" selected>${esc(jaNature(o.nature))}</option>`}</select>
-      <label>能力P</label><select class="o-spread">${o.spreadIdx === -1 ? `<option value="-1" selected>${STATS.map(x => STAT_S[x] + (o.sp[x] || 0)).join(' ')}（特化ボタン）</option>` : ''}${u.spreads.map((s, k) => `<option value="${k}" ${k === o.spreadIdx ? 'selected' : ''}>${STATS.map(x => STAT_S[x] + s.sp[x]).join(' ')}（${s.pct}%）</option>`).join('')}</select>
+      <label>能力ポイント</label><select class="o-spread">${o.spreadIdx === -1 ? `<option value="-1" selected>${STATS.map(x => STAT_S[x] + (o.sp[x] || 0)).join(' ')}（特化ボタン）</option>` : ''}${u.spreads.map((s, k) => `<option value="${k}" ${k === o.spreadIdx ? 'selected' : ''}>${STATS.map(x => STAT_S[x] + s.sp[x]).join(' ')}（${s.pct}%）</option>`).join('')}</select>
     </div>
     ${presetHTML()}
     ${o.pickWhy ? `<div class="small" style="color:var(--accent)">🎲 ${esc(o.pickWhy)}</div>` : ''}
@@ -1146,15 +1168,16 @@ function pick4CloseHTML(p, u) {
   const pct = n => u.moves.find(m => m.name === n)?.pct ?? 0;
   const picked = p.filter(Boolean), low = picked.length === 4 ? picked.reduce((a, n) => (pct(n) < pct(a) ? n : a), picked[0]) : null;
   const m4 = u.moves[3]?.pct ?? 0;
-  return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順）${low ? `・押すと${esc(jaMove(low))}と入れ替え。上の欄にドラッグすると、その欄と入れ替え` : '・押すと空いている欄に入る'}</div>
-    <div class="chips">${rest.map(m => { const near = m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">4位と近い</span>' : ''}</button>`; }).join('')}</div></div>`;
+  return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順）${low ? '・押すと、選んだ中で一番採用率の低い技と入れ替え' : '・押すと空いている欄に入る'}</div>
+    <div class="chips">${rest.map(m => { const near = m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">採用率が近い</span>' : ''}</button>`; }).join('')}</div></div>`;
 }
 function pick4HTML(o, u) {
   const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
-  const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
+  const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
   return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
     <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
-    <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button></div></div>`;
+    ${[0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
+    ${noteHTML('技の選び方', ['「採用率が近い」＝4番目に多い技と採用率の差が10ポイント以内。どちらを持っている型もほぼ同じくらいいるので、入れ替えて勝率を比べるのがおすすめ', 'パソコンでは、下の技を上の欄にドラッグして入れ替えもできる'])}</div>`;
 }
 function bindOppCard(setup, i, mine = false) {
   const root = document.querySelector(`[data-${mine ? 'mi' : 'oi'}="${i}"]`); const o = mine ? setup.myPick[i] : setup.opp[i];
@@ -1164,10 +1187,10 @@ function bindOppCard(setup, i, mine = false) {
   root.querySelector('.o-ability').onchange = e => { o.ability = e.target.value; commit(); };
   root.querySelector('.o-item').onchange = e => { o.item = e.target.value; o.useMega = !!megaForm(o); commit(); };
   root.querySelector('.o-nature').onchange = e => { o.nature = e.target.value; commit(); };
-  root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
+  root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0 || !u?.spreads?.[v]) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
   bindPresets(root, o, () => { o.spreadIdx = -1; commit(); });
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
-  root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = ''; o.pick4[k] = v; commit(); });
+  root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = o.pick4[k]; o.pick4[k] = v; commit(); });
   const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
   root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { o.pick4 = o.pick4 || ['', '', '', '']; const k = b.dataset.from ? o.pick4.indexOf(b.dataset.from) : o.pick4.indexOf(''); if (k >= 0) { o.pick4[k] = b.dataset.to; commit(); } });
   // ドラッグ＆ドロップ：下の技を上の欄に落とすと、その欄の技と入れ替え（パソコン向け。スマホは押して入れ替え）
@@ -1175,7 +1198,7 @@ function bindOppCard(setup, i, mine = false) {
   root.querySelectorAll('.pick4-slot').forEach(sl => {
     sl.ondragover = e => { e.preventDefault(); sl.classList.add('over'); };
     sl.ondragleave = () => sl.classList.remove('over');
-    sl.ondrop = e => { e.preventDefault(); const v = e.dataTransfer.getData('text/plain'); if (!v) return; o.pick4 = o.pick4 || ['', '', '', '']; const dup = o.pick4.indexOf(v); if (dup >= 0) o.pick4[dup] = ''; o.pick4[+sl.dataset.slot] = v; commit(); };
+    sl.ondrop = e => { e.preventDefault(); sl.classList.remove('over'); const v = e.dataTransfer.getData('text/plain'); if (!v || !(u?.moves || []).some(m => m.name === v)) return; o.pick4 = o.pick4 || ['', '', '', '']; const k = +sl.dataset.slot, dup = o.pick4.indexOf(v); if (dup >= 0) o.pick4[dup] = o.pick4[k]; o.pick4[k] = v; commit(); };
   });
   const clr = root.querySelector('.o-pick-clear'); if (clr) clr.onclick = () => { o.pick4 = ['', '', '', '']; commit(); };
 }
@@ -1183,8 +1206,9 @@ function bindOppCard(setup, i, mine = false) {
 function duel(st, me, op) {
   const give = bestHit(st, 'me', me, op), take = bestHit(st, 'opp', op, me);
   const ms = speedOf(st, 'me', me), os = speedOf(st, 'opp', op);
-  const n = give.pct > 0 ? Math.ceil(100 / give.pct) : Infinity, m = take.pct > 0 ? Math.ceil(100 / take.pct) : Infinity;
-  const first = ms > os ? 'me' : ms < os ? 'opp' : 'tie';
+  const n = give.dmg > 0 ? Math.ceil(op.maxHP / give.dmg) : Infinity, m = take.dmg > 0 ? Math.ceil(me.maxHP / take.dmg) : Infinity;
+  const pm = give.move ? priorityOf(st, 'me', me, give.move) : 0, po = take.move ? priorityOf(st, 'opp', op, take.move) : 0;
+  const first = pm !== po ? (pm > po ? 'me' : 'opp') : ms > os ? 'me' : ms < os ? 'opp' : 'tie';
   let v = n === Infinity && m === Infinity ? 'even' : n < m ? 'good' : n > m ? 'bad' : first === 'me' ? 'good' : first === 'opp' ? 'bad' : 'even';
   return { give, take, ms, os, n, m, first, v };
 }
@@ -1194,24 +1218,27 @@ function matrixHTML(team, setup) {
   const st = newState(mine, setup.opp.map(oppAsSet));
   const LBL = { good: '有利', even: '五分', bad: '不利' };
   const hits = x => x === Infinity ? '倒せない' : `${x}発`;
-  let h = `<table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br>${esc(jaSpecies(o.species))}</th>`).join('')}<th>有利な相手</th></tr>`;
-  st.sides.me.team.forEach(me => {
-    const ds = st.sides.opp.team.map(op => duel(st, me, op)), wins = ds.filter(d => d.v === 'good').length;
-    h += `<tr><th style="text-align:left">${spriteHTML(me.set.species, 'small')} ${esc(jaSpecies(me.set.species))}</th>`;
+  const picked = new Set(setup.myPick.map(p => typeof p === 'object' ? p.species : team[p]?.species).filter(Boolean));
+  const rows = st.sides.me.team.map(me => { const ds = st.sides.opp.team.map(op => duel(st, me, op)); return { me, ds, wins: ds.filter(d => d.v === 'good').length, loses: ds.filter(d => d.v === 'bad').length }; });
+  const rank = [...rows].sort((a, b) => b.wins - a.wins || a.loses - b.loses).filter(r => r.wins > 0).slice(0, 3);
+  let h = `<div class="mx-sumline">${rank.length ? `有利な相手が多い順：${rank.map(r => `<b>${esc(jaSpecies(r.me.set.species))}</b>（${r.wins}/${r.ds.length}）`).join('、')}` : 'タイマンで有利な組み合わせはありません（交代や積み技で崩す必要あり）'}</div>
+  <div class="mx-wrap"><table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br><span class="nw">${esc(jaSpecies(o.species))}</span></th>`).join('')}<th class="nw">有利数</th></tr>`;
+  rows.forEach(({ me, ds, wins }) => {
+    h += `<tr class="${picked.has(me.set.species) ? 'picked' : ''}"><th style="text-align:left">${spriteHTML(me.set.species, 'small')} <span class="nw">${esc(jaSpecies(me.set.species))}</span>${picked.has(me.set.species) ? '<span class="pill">選出中</span>' : ''}</th>`;
     ds.forEach(d => {
       h += `<td class="${d.v}"><div class="mx-v">${LBL[d.v]}</div>
-        <div class="mx-why">こちら${hits(d.n)}・相手${hits(d.m)}で倒す／${d.first === 'me' ? 'こちらが先' : d.first === 'opp' ? '相手が先' : '同速'}</div>
+        <div class="mx-why"><span class="nw">${d.n === Infinity ? 'こちら倒せない' : `こちら${d.n}発`}</span>・<span class="nw">${d.m === Infinity ? '相手倒せない' : `相手${d.m}発`}</span>${d.n !== Infinity && d.m !== Infinity ? `<br><span class="nw">${d.first === 'me' ? 'こちらが先' : d.first === 'opp' ? '相手が先' : '同速'}</span>` : ''}</div>
         <div class="mx-detail">${d.give.move ? `${esc(jaMove(d.give.move))} ${d.give.pct}%` : '攻撃技なし'}／${d.take.move ? `${esc(jaMove(d.take.move))} ${d.take.pct}%` : '攻撃技なし'}</div></td>`;
     });
     h += `<td class="mx-sum"><b>${wins}</b>/${ds.length}</td></tr>`;
   });
-  return h + '</table>';
+  return h + '</table></div>';
 }
 function bestHit(st, side, atk, def) {
   let best = { pct: 0, move: '' };
   for (const mv of atk.set.moves.filter(Boolean)) {
     const r = damageInfo(st, side, atk, def, mv);
-    if (r && r.value / def.maxHP * 100 > best.pct) best = { pct: Math.round(r.value / def.maxHP * 1000) / 10, move: mv };
+    if (r && r.value / def.maxHP * 100 > best.pct) best = { pct: Math.round(r.value / def.maxHP * 1000) / 10, move: mv, dmg: r.value };
   }
   return best;
 }
@@ -1228,7 +1255,7 @@ function makeMon(set) {
 }
 function newState(myTeam, oppTeam) {
   return {
-    turn: 0, label: '開始',
+    turn: 0, label: '1ターン目の前',
     field: { weather: '', weatherT: 0, terrain: '', terrainT: 0, trickRoom: 0 },
     sides: {
       me: { team: myTeam.map(makeMon), active: 0, sr: false, spikes: 0, reflect: 0, lightscreen: 0, auroraveil: 0, tailwind: 0 },
@@ -1242,7 +1269,7 @@ function initialState(team, setup) {
   const opp = setup.opp.map(oppAsSet);
   const s = newState(my, opp);
   s.log.push(`バトル開始！ ${jaSpecies(my[0].species)} vs ${jaSpecies(opp[0].species)}`);
-  onEntry(s, 'me'); onEntry(s, 'opp');
+  entryBoth(s, ['me', 'opp']);
   return s;
 }
 function startBattle(team, setup) { save('battle', { history: [initialState(team, setup)], cur: 0, plan: {} }); }
@@ -1267,16 +1294,25 @@ function solverActions(s, side) {
   const mon = active(s, side);
   const mega = canMega(s, side) && (side === 'me' || mon.set.useMega !== false);
   const used = s.ppUsed?.[side]?.[sd.active] || {};
+  // 固定（はかいこうせんの反動・あばれる・溜め技）は交代もできない／こだわりは技だけ固定
+  if (mon.recharge || mon.rampage > 0 || mon.charging) return [{ type: 'move', move: forcedMove(mon) || mon.lastMove || mon.set.moves.find(Boolean) || 'Struggle', mega: false }];
+  const lock = forcedMove(mon);
   // 相手の想定は採用率の高い技が10個前後並ぶ。読みに入れるのは、その局面で「打つ確率（推定）」が高い上位4つ（こちらは登録した4つ）
   const moves = side === 'opp' && !mon.set.fixed ? oppTopMoves(s).filter(m => (used[m] || 0) < movePP(m)).slice(0, OPP_MOVE_LIMIT)
     : mon.set.moves.filter(Boolean).slice(0, 4).filter(m => (used[m] || 0) < movePP(m));
-  if (!moves.length) moves.push('Struggle');   // PP切れ：わるあがき
-  return [...moves.flatMap(m => isPivotMove(m) && bench.length ? bench.map(b => ({ type: 'move', move: m, mega, pivotTo: b.to })) : [{ type: 'move', move: m, mega }]), ...bench];
+  let ms = moves.filter(m => !(mon.disabled && toID(mon.disabled.move) === toID(m)));
+  if (curItem(mon) === 'Assault Vest' || mon.taunt > 0) ms = ms.filter(m => { try { return new C.Move(gen, m).category !== 'Status'; } catch { return true; } });
+  if (lock) ms = (used[lock] || 0) < movePP(lock) ? [lock] : [];
+  if (!ms.length) ms.push('Struggle');   // PP切れ・出せる技がない：わるあがき
+  // メガシンカ：こちらは「する／しない」の両方を候補に（メガストーン持ちが2体いるとき、先に出た方が必ず使ってしまわないように）
+  const otherMega = sd.team.some((m, i) => i !== sd.active && !m.fainted && megaForm(m.set));
+  const megaOpts = mega && side === 'me' && otherMega ? [true, false] : [mega];
+  return [...ms.flatMap(m => megaOpts.flatMap(mg => isPivotMove(m) && bench.length ? bench.map(b => ({ type: 'move', move: m, mega: mg, pivotTo: b.to })) : [{ type: 'move', move: m, mega: mg }])), ...bench];
 }
 const movePP = m => toID(m) === 'struggle' ? Infinity : (AUTO.pp?.[toID(m)] ?? 16);
 // 行動を1手進める（PPの消費も記録）
 function solverStep(s, acts) { return resolve1(s, acts); }
-const solveKey = s => JSON.stringify([s.sides, s.field, s.pending, s.megaUsed, s.ppUsed, s.over]);
+const solveKey = s => JSON.stringify([s.sides, s.field, s.pending, s.megaUsed, s.ppUsed, s.over, s.oppFail]);
 function evalState(s) {
   if (s.over) return s.over === 'me' ? 1000 - s.turn : s.over === 'opp' ? -1000 + s.turn : 0;
   const hp = side => s.sides[side].team.reduce((t, m) => t + (m.fainted ? 0 : m.hp / m.maxHP), 0);
@@ -1302,12 +1338,24 @@ function matrixGame(M) {
   let v = 0; for (let x = 0; x < n; x++) for (let y = 0; y < m; y++) v += a[x] * b[y] * M[x][y];
   return { v, a, b };
 }
+// 1手先の価値：「すぐ得られる点」を少し上乗せ（倒せるときに倒さず先延ばしする・回復連打で読みの外へ逃げるのを防ぐ）
+// さらに、何も変わらない手（もう張ってある壁・上限まで積んだ積み技・回復とダメージが釣り合うだけ等）は少し減点
+const NOW_W = 0.15;
+const progressKey = st => JSON.stringify([st.sides.me.team.map(m => [m.hp, m.status, m.boosts, m.fainted, m.sub]), st.sides.opp.team.map(m => [m.hp, m.status, m.boosts, m.fainted, m.sub]), st.sides.me.active, st.sides.opp.active, SCREEN_KEYS.map(k => [st.sides.me[k] > 0, st.sides.opp[k] > 0]), st.sides.me.sr, st.sides.opp.sr, st.field.weather, st.field.terrain]);
+function childValue(s, next, sub) {
+  if (next.over) return sub;
+  let v = (1 - NOW_W) * sub + NOW_W * evalState(next);
+  if (next.stall) v -= 12 * next.stall; // 何も変わらないターンが続くほど大きく減点
+  // 回復技の連打（はねやすめ→削られる→はねやすめ…）は、続けるほど減点（読みの外へ問題を先送りするだけになりやすい）
+  for (const [side, sg] of [['me', -1], ['opp', 1]]) { const m = active(next, side); if (m && !m.fainted && (m.recStreak || 0) > 1) v += sg * 15 * (m.recStreak - 1); }
+  return v;
+}
 function solveNode(s, depth, memo) {
   if (s.over || depth <= 0) return { v: evalState(s) };
   const key = depth + '|' + solveKey(s);
   if (memo.has(key)) return memo.get(key);
   const A = solverActions(s, 'me'), B = solverActions(s, 'opp');
-  const M = A.map(a => B.map(b => solveNode(solverStep(s, { me: a, opp: b }), s.pending ? depth : depth - 1, memo).v));
+  const M = A.map(a => B.map(b => { const nx = solverStep(s, { me: a, opp: b }); return childValue(s, nx, solveNode(nx, s.pending ? depth : depth - 1, memo).v); }));
   const r = { ...matrixGame(M), A, B, M };
   memo.set(key, r);
   return r;
@@ -1331,10 +1379,11 @@ let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
 const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
   <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先・数秒）</option>
   <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
-async function solveGame(s0, depth, onProgress, mode = 'eq') {
+async function solveGame(s0, depth, onProgress, mode = 'eq', isCancelled = null) {
   let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
   const line = [{ state: s, acts: null }];
   for (let step = 0; step < 150 && !s.over; step++) {
+    if (isCancelled?.()) throw new Error('CANCELLED');
     const memo = new Map();
     if (mode === 'greedy') {
       const g = greedyNode(s, depth, memo);
@@ -1377,8 +1426,7 @@ function oppGreedyAct(s) {
   } else {
     let moves = B.filter(b => b.type === 'move');
     // 前のターンに失敗した技（ふいうちが空振り等）は、人間の相手なら続けて選ばない
-    const L = (s.log || []).filter(l => typeof l === 'string'), failed = new Set();
-    L.forEach((l, i) => { const m = l.match(/^相手の.+?の(.+)！$/); if (m && /^\s+しかし(うまくきまらなかった|失敗|効かなかった)/.test(L[i + 1] || '')) failed.add(m[1]); });
+    const failed = new Set(Object.keys(s.oppFail || {}));
     if (failed.size && moves.some(b => !failed.has(jaMove(b.move)))) moves = moves.filter(b => !failed.has(jaMove(b.move)));
     const names = [...new Set(moves.map(b => b.move))];
     const opts = names.length ? moveOptions(s, 'opp', names) : [];
@@ -1398,7 +1446,7 @@ function greedyNode(s, depth, memo) {
   const key = 'g' + depth + '|' + solveKey(s);
   if (memo.has(key)) return memo.get(key);
   const A = solverActions(s, 'me'), o = oppGreedyAct(s);
-  const vals = A.map(a => greedyNode(solverStep(s, { me: a, opp: o }), s.pending ? depth : depth - 1, memo).v);
+  const vals = A.map(a => { const nx = solverStep(s, { me: a, opp: o }); return childValue(s, nx, greedyNode(nx, s.pending ? depth : depth - 1, memo).v); });
   let k = 0; vals.forEach((v, i) => { if (v > vals[k]) k = i; });
   const r = { v: vals[k], A, vals, best: A[k], o };
   memo.set(key, r);
@@ -1414,7 +1462,13 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
   const pickBy = (p, L, r) => { let x = r(), k = 0; for (; k < p.length - 1; k++) { x -= p[k]; if (x < 0) break; } return L[k]; };
   // 高速化：読みの結果を全試合で使い回す。HPは5%刻みにまとめて「ほぼ同じ局面」は同じ判断にする（近似）
   let memo = new Map(); const policy = new Map();
-  const bucketKey = st => JSON.stringify([st.sides.me.active, st.sides.opp.active, st.sides.me.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.sides.opp.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.field, st.pending, st.megaUsed]);
+  // まとめるのはHP（5%刻み）だけ。壁・ステルスロック・持ち物・固定・PPなどの違いはすべて区別する
+  const monK = m => { const { set, hp, maxHP, enteredTurn, lastMove, ...rest } = m; return [Math.ceil(hp / maxHP * 20), set.item, m.encore > 0 || m.disabled ? lastMove : '', enteredTurn === undefined ? 0 : 1, rest]; };
+  const sideK = sd => { const { team, ...rest } = sd; return [team.map(monK), rest]; };
+  // PPは「残りわずか（2以下）」の技だけ区別（毎ターン数字が変わると使い回しが効かなくなるため）
+  const ppK = st => ['me', 'opp'].map(x => Object.entries(st.ppUsed?.[x] || {}).map(([i, u]) => [i, Object.entries(u).filter(([m, n]) => movePP(m) - n <= 2).map(([m, n]) => [m, movePP(m) - n])]));
+  const bucketKey = st => JSON.stringify([sideK(st.sides.me), sideK(st.sides.opp), st.field, st.pending, st.megaUsed, ppK(st), st.oppFail, st.stall]);
+  const legal = (st, side, a) => { const L = solverActions(st, side).map(x => JSON.stringify(x)); return L.includes(JSON.stringify(a)); };
   for (let g = 0; g < N; g++) {
     const r = mulberry32(1000 + g), lk = { me: new Set(), opp: new Set() }, cnt = { me: {}, opp: {} }, ex = { me: {}, opp: {} };
     let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
@@ -1423,7 +1477,7 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
       // 決め打ちモード：相手の手は前のターンの失敗にも左右されるので、相手の手ごとに分けて使い回す
       const og = mode === 'greedy' ? oppGreedyAct(s) : null;
       const pk = bucketKey(s) + (og ? JSON.stringify(og) : ''); let node = policy.get(pk);
-      if (!node || (og && JSON.stringify(node.o) !== JSON.stringify(og))) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
+      if (!node || (og && JSON.stringify(node.o) !== JSON.stringify(og)) || (mode === 'greedy' ? !legal(s, 'me', node.best) : !node.A.every(a => legal(s, 'me', a)))) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
       const acts = mode === 'greedy' ? { me: node.best, opp: og } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
       RNG = { r, luck: lk, cnt, exp: ex }; try { s = solverStep(s, acts); } finally { RNG = null; }
     }
@@ -1452,7 +1506,7 @@ const RANDOM_NOTES = [
 ];
 function solveResultHTML(res) {
   const f = res.final;
-  const head = '運なしで進めた流れ：' + (f.over ? { me: 'こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）');
+  const head = '参考：運なし・お互い最善の1パターン（' + (f.over ? { me: 'こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）');
   const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(curSpecies(m)))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
   // 同じ展開が続くターン（はねやすめで回復→同じダメージ…）は1行にまとめる
   const sig = x => JSON.stringify([actJa(x.from, 'me', x.acts.me), actJa(x.from, 'opp', x.acts.opp), x.state.log.filter(l => typeof l === 'string' && !/――/.test(l)).map(l => l.replace(/\d+ターン目/g, '')), hpTxt(x.state, 'me'), hpTxt(x.state, 'opp')]);
@@ -1473,7 +1527,7 @@ function solveResultHTML(res) {
       <td class="small">${ev.length ? ev.map(evHTML).join('') : '<span class="muted">—</span>'}
         <div class="muted" style="margin-top:3px">こちら：${hpTxt(x.state, 'me')}<br>相手：${hpTxt(x.state, 'opp')}</div></td></tr>`;
   }).join('');
-  return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
+  return `<div class="result ref" style="margin-top:8px">${head}・${f.turn}ターン）</div>
     <table class="moves solve"><tr><th>手順</th><th>こちらが選んだ行動</th><th>相手が選んだ行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
     ${noteHTML('表の見方と計算の前提', [
       '選んだ行動でも、ひるみ等で実際には出なかった場合は「起きたこと」に書かれる', '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
@@ -1505,7 +1559,7 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
         '相手が読みと違う手を打つと、この勝率より下がることがある（下の「相手が読み合いで最善を返す場合」の勝率と比べる）']
         : ['お互いの手は「運なしで2ターン先まで読んだ最善手」。読み合いの場面は、その割合どおりにくじ引きで選ぶ']),
       '運を見越した選び方（外れにくい技を選ぶ等）まではしない',
-      '時間短縮のため、HPが5%以内しか違わない似た局面は同じ判断を使い回す（読みの深さ「じっくり」でも勝率は2ターン先の読み）',
+      '時間短縮のため、HPが5%以内しか違わない似た局面は同じ判断を使い回す（読み合いモードは「じっくり」でも勝率は2ターン先まで。決め打ちモードは選んだ深さのまま）',
       '相手の型は「相手の想定」のとおり',
       '誤差＝この試合数だと、本当の勝率がこの幅に入る見込み（95%）。試合数が増えるほど小さくなる',
       '運の回数＝こちらに不利な運が1試合あたり何回起きたか。「普通なら」＝確率どおりなら起きる回数（その試合で受けた攻撃の回数×確率の合計）',
@@ -1534,6 +1588,7 @@ async function runWinRate(box, s0, mode = 'eq', title = '') {
     const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected, mode);
     if (box.isConnected) draw(R, false);
   } catch (e) { console.error(e); box.innerHTML = `<div class="muted">勝率を計算できませんでした：${esc(e.message)}</div>`; }
+  return { stopped };
 }
 async function runSolver(el, s0, before = null) {
   SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
@@ -1542,12 +1597,16 @@ async function runSolver(el, s0, before = null) {
   el.innerHTML = `<div class="muted">計算中…（${mode === 'greedy' ? '相手は一番打ちそうな技で決め打ち、こちらの全行動を' : 'お互いの全行動を'}${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
   const t0 = performance.now();
   let res;
-  try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }, mode); }
-  catch (e) { console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
+  let cancel = false;
+  const prog = (n, s) => { el.innerHTML = `<div class="solve-busy"><span>⏳ 計算中…（${esc(s.label)}まで）</span><button type="button" class="small solve-stop">止める</button></div>`; el.querySelector('.solve-stop').onclick = () => { cancel = true; }; };
+  prog(0, s0);
+  try { res = await solveGame(s0, SOLVE_DEPTH, prog, mode, () => cancel || !el.isConnected); }
+  catch (e) { if (e.message === 'CANCELLED') { if (el.isConnected) el.innerHTML = '<div class="muted">計算を止めました</div>'; return; } console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
+  if (!el.isConnected) return;
   el.innerHTML = (mode === 'greedy' ? `<div class="mode-banner">相手が毎ターン「一番打ちそうな技」を出してくる想定での、こちらの勝ち筋</div>` : '')
     + `<div class="winrate" id="wr-box"></div>` + (mode === 'greedy' ? `<div class="winrate" id="wr-box2"></div>` : '') + solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
   { const r = el.querySelector('#wr-box'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
-  if (mode === 'greedy') runWinRate(el.querySelector('#wr-box'), s0, 'greedy', '相手が決め打ちの場合').then(() => runWinRate(el.querySelector('#wr-box2'), s0, 'eq', '参考：相手が読み合いで最善を返す場合'));
+  if (mode === 'greedy') runWinRate(el.querySelector('#wr-box'), s0, 'greedy', '相手が決め打ちの場合').then(r => { if (el.isConnected && !r?.stopped) runWinRate(el.querySelector('#wr-box2'), s0, 'eq', '参考：相手が読み合いで最善を返す場合'); else { const b2 = el.querySelector('#wr-box2'); if (b2) b2.remove(); } });
   else runWinRate(el.querySelector('#wr-box'), s0);
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
@@ -1614,10 +1673,12 @@ function damageInfoRaw(s, atkSide, atk, def, moveName, isCrit) {
     if (move.category === 'Status') return { move, status: true, rolls: [0], value: 0, min: 0, max: 0 };
     const res = C.calculate(gen, a, d, move, makeField(s, atkSide));
     let rolls = flatRolls(res.damage);
+    const hits = Array.isArray(res.damage) && Array.isArray(res.damage[0]) ? res.damage.length : 1;
     let note = '';
-    if (def.disguise && rolls[rolls.length - 1] > 0 && !moveIgnoresAbility(atk)) { rolls = rolls.map(() => Math.floor(def.maxHP / 8)); note = 'ばけのかわ'; }
+    // ばけのかわ：1発目だけ最大HPの1/8に置き換え（連続技なら2発目以降はそのまま当たる）
+    if (def.disguise && rolls[rolls.length - 1] > 0 && !moveIgnoresAbility(atk)) { const first = hits > 1 ? res.damage[0] : rolls; rolls = rolls.map((r, i) => Math.floor(def.maxHP / 8) + (hits > 1 ? r - first[i] : 0)); note = 'ばけのかわ'; }
     const sorted = [...rolls].sort((x, y) => x - y);
-    return { move, rolls, value: pickRoll(rolls, atkSide), min: sorted[0], max: sorted[sorted.length - 1], note };
+    return { move, rolls, value: pickRoll(rolls, atkSide), min: sorted[0], max: sorted[sorted.length - 1], note, hits };
   } catch (e) { return null; }
 }
 const moveIgnoresAbility = mon => ['Mold Breaker', 'Teravolt', 'Turboblaze'].includes(curAbility(mon));
@@ -1644,14 +1705,20 @@ function speedOf(s, side, mon) {
   const ab = curAbility(mon), it = curItem(mon), w = s.field.weather;
   if (it === 'Choice Scarf') v = Math.floor(v * 1.5);
   if (it === 'Iron Ball') v = Math.floor(v * 0.5);
+  // こだいかっせい・クォークチャージ：晴れ/エレキフィールドかブーストエナジーで、一番高い能力が素早さなら1.5倍
+  if ((ab === 'Protosynthesis' && (w === 'Sun' || it === 'Booster Energy')) || (ab === 'Quark Drive' && (s.field.terrain === 'Electric' || it === 'Booster Energy'))) {
+    try { const st = calcMon(s, side, mon).stats; if (['atk', 'def', 'spa', 'spd'].every(k => st.spe >= st[k])) v = Math.floor(v * 1.5); } catch { }
+  }
   if ((ab === 'Swift Swim' && w === 'Rain') || (ab === 'Chlorophyll' && w === 'Sun') || (ab === 'Sand Rush' && w === 'Sand') || (ab === 'Slush Rush' && w === 'Snow') || (ab === 'Surge Surfer' && s.field.terrain === 'Electric')) v *= 2;
   if (s.sides[side].tailwind > 0) v *= 2;
   if (mon.status === 'par' && ab !== 'Quick Feet') v = Math.floor(v * 0.5);
   return v;
 }
+// 計算ライブラリのデータに入っていないマイナスの先制度
+const PRIO_FIX = { whirlwind: -6, roar: -6, dragontail: -6, circlethrow: -6, teleport: -6, trickroom: -7, counter: -5, mirrorcoat: -5, avalanche: -4, revenge: -4, focuspunch: -3, vitalthrow: -1, beakblast: -3, shelltrap: -3 };
 function priorityOf(s, side, mon, moveName) {
   const mv = new C.Move(gen, moveName);
-  let p = mv.priority || 0;
+  let p = PRIO_FIX[toID(moveName)] ?? (mv.priority || 0);
   if (curAbility(mon) === 'Prankster' && mv.category === 'Status') p += 1;
   if (curAbility(mon) === 'Gale Wings' && mv.type === 'Flying' && mon.hp === mon.maxHP) p += 1;
   if (toID(moveName) === 'grassyglide' && s.field.terrain === 'Grassy') p += 1;
@@ -1668,6 +1735,17 @@ const FOE_AFTER = { icywind: { spe: -1 }, electroweb: { spe: -1 }, snarl: { spa:
 const FOE_STATUS_DROP = { charm: { atk: -2 }, featherdance: { atk: -2 }, screech: { def: -2 }, faketears: { spd: -2 }, metalsound: { spd: -2 }, scaryface: { spe: -2 }, partingshot: { atk: -1, spa: -1 }, nobleroar: { atk: -1, spa: -1 }, tickle: { atk: -1, def: -1 }, eerieimpulse: { spa: -2 }, captivate: {}, growl: { atk: -1 } };
 const INFLICT = { willowisp: 'brn', thunderwave: 'par', toxic: 'tox', spore: 'slp', sleeppowder: 'slp', hypnosis: 'slp', glare: 'par', stunspore: 'par', poisonpowder: 'psn', darkvoid: 'slp', lovelykiss: 'slp', sing: 'slp' };
 const INFLICT_HIT = { nuzzle: 'par', zapcannon: 'par', inferno: 'brn', mortalspin: 'psn', direclaw: '' };
+const EXPLODE = new Set(['explosion', 'selfdestruct', 'mistyexplosion']);
+const RECHARGE = new Set(['hyperbeam', 'gigaimpact', 'blastburn', 'frenzyplant', 'hydrocannon', 'rockwrecker', 'roaroftime', 'prismaticlaser', 'eternabeam', 'meteorassault']);
+const RAMPAGE = new Set(['outrage', 'thrash', 'petaldance', 'ragingfury']);
+const CRASH = new Set(['highjumpkick', 'jumpkick', 'axekick', 'supercellslam']);
+const CHARGE = { solarbeam: 'Sun', solarblade: 'Sun', meteorbeam: '', electroshot: 'Rain', skyattack: '', freezeshock: '', iceburn: '', razorwind: '', skullbash: '' };
+const COUNTER = { counter: ['Physical', 2], mirrorcoat: ['Special', 2], metalburst: ['', 1.5], comeuppance: ['', 1.5] };
+const SPIN = new Set(['rapidspin', 'mortalspin']);
+const FORCE_OUT_HIT = new Set(['dragontail', 'circlethrow']);
+const ITEM_STEAL = new Set(['knockoff', 'thief', 'covet', 'bugbite', 'pluck', 'incinerate']);
+// 相手を対象にする変化技（いたずらごころ×あくタイプ・おうごんのからだで失敗する）
+const FOE_TARGET_STATUS = () => new Set([...Object.keys(INFLICT), ...Object.keys(FOE_STATUS_DROP), 'taunt', 'encore', 'yawn', 'leechseed', 'painsplit', 'trick', 'switcheroo', 'whirlwind', 'roar', 'memento', 'disable', 'toxicspikes_never']);
 const PIVOT = new Set(['uturn', 'voltswitch', 'flipturn', 'partingshot', 'teleport', 'chillyreception', 'shedtail']);
 const WEATHER_MOVE = { sunnyday: 'Sun', raindance: 'Rain', sandstorm: 'Sand', snowscape: 'Snow', chillyreception: 'Snow' };
 const WEATHER_ROCK = { Sun: 'Heat Rock', Rain: 'Damp Rock', Sand: 'Smooth Rock', Snow: 'Icy Rock' };
@@ -1685,10 +1763,11 @@ function applyBoosts(s, side, mon, b, by = '') {
     let d = v;
     if (curAbility(mon) === 'Contrary') d = -d;
     if (d < 0 && by === 'foe' && ['Clear Body', 'White Smoke', 'Full Metal Body'].includes(curAbility(mon))) continue;
+    if (d < 0 && by === 'foe' && curAbility(mon) === 'Mirror Armor') { const src = active(s, other(side)); parts.push('ミラーアーマーではね返した'); if (src && !src.fainted && curAbility(src) !== 'Mirror Armor') applyBoosts(s, other(side), src, { [k]: d }, 'foe'); continue; }
     const before = mon.boosts[k];
     mon.boosts[k] = k === 'atk' && v === 6 ? 6 : Math.max(-6, Math.min(6, before + d));
     if (mon.boosts[k] !== before) parts.push(`${STAT_JA[k]}${mon.boosts[k] > before ? '↑' : '↓'}${Math.abs(mon.boosts[k] - before)}`);
-    if (d < 0 && by === 'foe') {
+    if (d < 0 && by === 'foe' && mon.boosts[k] !== before) {
       if (curAbility(mon) === 'Defiant') { mon.boosts.atk = Math.min(6, mon.boosts.atk + 2); parts.push('まけんき:こうげき↑2'); }
       if (curAbility(mon) === 'Competitive') { mon.boosts.spa = Math.min(6, mon.boosts.spa + 2); parts.push('かちき:とくこう↑2'); }
     }
@@ -1776,14 +1855,20 @@ function applySecondaries(s, side, atk, def, id, flags) {
   for (const x of secs) {
     if (x.c >= 100) continue;
     const c = curAbility(atk) === 'Serene Grace' ? x.c * 2 : x.c;
-    if (!blocked && !def.fainted) { if (x.b) expect(foe, 'drop', c / 100); if (x.fl && curAbility(def) !== 'Inner Focus') expect(foe, 'flinch', c / 100); if ((x.st || x.rs) && !def.status) expect(foe, 'status', c / 100); }
+    if (!blocked && !def.fainted) {
+      if (x.b && Object.values(x.b).some(v => v < 0) && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(curAbility(def))) expect(foe, 'drop', c / 100);
+      // ひるみは相手がまだ動いていないときだけ起こり得る／状態異常はかかる相手のときだけ
+      if (x.fl && curAbility(def) !== 'Inner Focus' && !flags.acted?.[foe]) expect(foe, 'flinch', c / 100);
+      const sts = x.st ? [x.st] : (x.rs || []);
+      if (sts.length && !(s.field.terrain === 'Misty' && isGrounded(def))) { const ok = sts.filter(st => canInflict(def, st, id) && !(st === 'frz' && s.field.weather === 'Sun')).length / sts.length; if (ok > 0) expect(foe, 'status', c / 100 * ok); }
+    }
     if (rnd() * 100 >= c) continue;
     if (x.sb && !atk.fainted) applyBoosts(s, side, atk, x.sb);
     if (blocked || def.fainted) continue;
     const st = x.st || (x.rs && x.rs[Math.floor(rnd() * x.rs.length)]);
-    if (st && canInflict(def, st, id) && !(st === 'frz' && s.field.weather === 'Sun')) { setStatus(s, foe, def, st); luck(foe, 'status'); }
-    if (x.fl && curAbility(def) !== 'Inner Focus') { flags.flinch[foe] = true; flags.flinchLuck = { ...(flags.flinchLuck || {}), [foe]: true }; }
-    if (x.b) { applyBoosts(s, foe, def, x.b, 'foe'); luck(foe, 'drop'); }
+    if (st && canInflict(def, st, id) && !(st === 'frz' && s.field.weather === 'Sun') && !(s.field.terrain === 'Misty' && isGrounded(def))) { setStatus(s, foe, def, st); luck(foe, 'status'); }
+    if (x.fl && curAbility(def) !== 'Inner Focus' && !flags.acted?.[foe]) { flags.flinch[foe] = true; flags.flinchLuck = { ...(flags.flinchLuck || {}), [foe]: true }; }
+    if (x.b) { const b0 = JSON.stringify(def.boosts); applyBoosts(s, foe, def, x.b, 'foe'); if (JSON.stringify(def.boosts) !== b0 && Object.values(x.b).some(v => v < 0)) luck(foe, 'drop'); }
   }
 }
 function setStatus(s, side, mon, st) {
@@ -1805,6 +1890,11 @@ function onEntry(s, side) {
   }
   const grounded = !curTypes(mon).includes('Flying') && curAbility(mon) !== 'Levitate' && curItem(mon) !== 'Air Balloon';
   if (sd.spikes && grounded && curItem(mon) !== 'Heavy-Duty Boots') hurt(s, side, mon, Math.floor(mon.maxHP / [0, 8, 6, 4][sd.spikes]), 'まきびし');
+  if (sd.tspikes && grounded && !mon.fainted) {
+    if (curTypes(mon).includes('Poison')) { sd.tspikes = 0; s.log.push(`  ${monName(s, side, mon)}がどくびしを吸収した`); }
+    else if (curItem(mon) !== 'Heavy-Duty Boots' && canInflict(mon, sd.tspikes >= 2 ? 'tox' : 'psn') && !(s.field.terrain === 'Misty')) setStatus(s, side, mon, sd.tspikes >= 2 ? 'tox' : 'psn');
+  }
+  mon.enteredTurn = s.turn;
   entryAbility(s, side, mon, foe);
 }
 function entryAbility(s, side, mon, foe) {
@@ -1812,15 +1902,17 @@ function entryAbility(s, side, mon, foe) {
   const ab = curAbility(mon);
   if (ab === 'Intimidate' && foe && !foe.fainted) {
     s.log.push(`  ${monName(s, side, mon)}のいかく！`);
-    if (INTIMIDATE_IMMUNE.has(curAbility(foe))) s.log.push(`  ${monName(s, other(side), foe)}には効かない`);
-    else applyBoosts(s, other(side), foe, { atk: -1 }, 'foe');
+    if (curAbility(foe) === 'Guard Dog') applyBoosts(s, other(side), foe, { atk: 1 });
+    else if (curAbility(foe) === 'Mirror Armor') applyBoosts(s, other(side), foe, { atk: -1 }, 'foe');
+    else if (INTIMIDATE_IMMUNE.has(curAbility(foe))) s.log.push(`  ${monName(s, other(side), foe)}には効かない`);
+    else { applyBoosts(s, other(side), foe, { atk: -1 }, 'foe'); if (curAbility(foe) === 'Rattled') applyBoosts(s, other(side), foe, { spe: 1 }); }
   }
   if (WEATHER_AB[ab]) { const w = WEATHER_AB[ab]; s.field.weather = w; s.field.weatherT = curItem(mon) === WEATHER_ROCK[w] ? 8 : 5; s.log.push(`  ${jaAbility(ab)}で天気が${WEATHER_JA[w]}になった`); }
   if (TERRAIN_AB[ab]) { const t = TERRAIN_AB[ab]; s.field.terrain = t; s.field.terrainT = curItem(mon) === 'Terrain Extender' ? 8 : 5; s.log.push(`  ${jaAbility(ab)}で${TERRAIN_JA[t]}になった`); }
 }
-function doSwitch(s, side, to) {
+function doSwitch(s, side, to, entry = true) {
   const sd = s.sides[side]; const out = active(s, side);
-  if (out) { delete out.exiting; out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; }
+  if (out) { delete out.exiting; out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; out.choiceLock = ''; out.protectN = 0; out.recharge = false; out.rampage = 0; out.charging = ''; out.confused = 0; out.dbond = false; out.disabled = null; out.recStreak = 0; }
   if (out && !out.fainted) {
     if (sd.passBoosts) { sd.passBoostsFrom = { ...out.boosts }; }
     out.boosts = zeroBoosts(); if (out.status === 'tox') out.toxN = 1;
@@ -1831,7 +1923,12 @@ function doSwitch(s, side, to) {
   s.log.push(`${sideJa(side)}は${jaSpecies(curSpecies(active(s, side)))}をくりだした`);
   if (sd.passBoosts && sd.passBoostsFrom) { active(s, side).boosts = sd.passBoostsFrom; s.log.push('  バトンタッチで能力変化を引き継いだ'); }
   sd.passBoosts = false; sd.passBoostsFrom = null;
-  onEntry(s, side);
+  if (entry) onEntry(s, side);
+}
+// 両方が同時に出てくるとき：先に両方を場に出してから、素早さの順に登場時の効果（いかく・天気など）
+function entryBoth(s, sides) {
+  const ord = [...sides].sort((a, b) => speedOf(s, b, active(s, b)) - speedOf(s, a, active(s, a)));
+  for (const x of ord) onEntry(s, x);
 }
 function doMega(s, side) {
   const mon = active(s, side);
@@ -1842,8 +1939,25 @@ function doMega(s, side) {
 const canMega = (s, side) => { const m = active(s, side); return m && !m.mega && !s.megaUsed[side] && !!megaForm(m.set) && !m.itemGone; };
 
 function runMove(s, side, moveName, flags) {
+  const atk = active(s, side);
+  runMoveInner(s, side, moveName, flags);
+  flags.acted[side] = true;
+  // だいばくはつ・じばく：外れても守られても使った側はたおれる
+  if (flags.exploded?.[side] && !atk.fainted) { atk.hp = 0; checkFaint(s, side, atk); }
+}
+function crashDamage(s, side, atk, id) { if (CRASH.has(id) && !atk.fainted) hurt(s, side, atk, Math.floor(atk.maxHP / 2), 'はずれた反動'); }
+// 技を出す前の固定（こだわり・あばれる系・はかいこうせんの反動・溜め技）
+function forcedMove(mon) {
+  if (mon.charging) return mon.charging;
+  if (mon.rampage > 0 && mon.lastMove) return mon.lastMove;
+  if (mon.choiceLock && curItem(mon)?.startsWith('Choice')) return mon.choiceLock;
+  return '';
+}
+function runMoveInner(s, side, moveName, flags) {
   const foe = other(side); const atk = active(s, side), def = active(s, foe);
   if (atk.fainted) return;
+  if (atk.recharge) { atk.recharge = false; s.log.push(`${monName(s, side, atk)}は反動で動けない`); return; }
+  { const f = forcedMove(atk); if (f && toID(f) !== toID(moveName || '')) { moveName = f; } }
   if (atk.exiting) { s.log.push(`${monName(s, side, atk)}は手持ちに戻るので行動できない`); return; }
   if (!moveName) moveName = 'Struggle';
   let id = toID(moveName);
@@ -1853,23 +1967,58 @@ function runMove(s, side, moveName, flags) {
   }
   if (atk.status === 'frz') {
     const defrost = gen.moves.get(id)?.flags?.defrost;
+    if (RNG && !defrost && atk.frzT > 1) expect(side, 'frz', 0.75);
     if (defrost || --atk.frzT <= 0 || (RNG && rnd() < 0.25)) { atk.status = ''; s.log.push(`${monName(s, side, atk)}のこおりがとけた`); }
     else { s.log.push(`${monName(s, side, atk)}はこおって動けない`); luck(side, 'frz'); return; }
   }
-  if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); if (flags.flinchLuck?.[side]) luck(side, 'flinch'); return; }
+  if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); if (flags.flinchLuck?.[side]) luck(side, 'flinch'); if (curAbility(atk) === 'Steadfast') applyBoosts(s, side, atk, { spe: 1 }); return; }
+  atk.dbond = false;
+  if (atk.confused > 0) {
+    atk.confused--; s.log.push(`${monName(s, side, atk)}はこんらんしている`);
+    if (RNG && rnd() < 1 / 3) { const st = calcMon(s, side, atk).stats; const A = Math.floor(st.atk * boostMult(atk.boosts.atk)), D = Math.floor(st.def * boostMult(atk.boosts.def)); const d = Math.floor(Math.floor(Math.floor(2 * 50 / 5 + 2) * 40 * A / D) / 50) + 2; hurt(s, side, atk, d, 'こんらんで自分を攻撃した'); return; }
+    if (atk.confused === 0) s.log.push(`  ${monName(s, side, atk)}のこんらんがとけた`);
+  }
   if (RNG && atk.status === 'par') expect(side, 'para', 1 / 8);
   if (RNG && atk.status === 'par' && rnd() < 1 / 8) { s.log.push(`${monName(s, side, atk)}はからだがしびれて動けない`); luck(side, 'para'); return; }
   if (atk.encore > 0 && atk.lastMove && toID(atk.lastMove) !== id) { s.log.push(`  （アンコール中：${jaMove(atk.lastMove)}しか出せない）`); moveName = atk.lastMove; }
+  if (atk.disabled?.move && toID(atk.disabled.move) === toID(moveName)) { s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}はかなしばりで出せない`); return; }
+  id = toID(moveName);
+  // 溜め技（ソーラービーム等）：1ターン目は力をためる（晴れのソーラービーム等は即発動）
+  if (CHARGE[id] !== undefined && atk.charging !== moveName && !(CHARGE[id] && s.field.weather === CHARGE[id]) && curItem(atk) !== 'Power Herb') {
+    atk.charging = moveName; atk.lastMove = moveName; s.log.push(`${monName(s, side, atk)}は${jaMove(moveName)}の力をためている`);
+    if (id === 'meteorbeam' || id === 'electroshot') applyBoosts(s, side, atk, { spa: 1 });
+    return;
+  }
+  if (atk.charging === moveName) atk.charging = '';
   s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}！`);
   const mv = new C.Move(gen, moveName);
-  atk.lastMove = moveName; id = toID(moveName);
+  const wasRampage = atk.rampage > 0;
+  atk.lastMove = moveName;
+  atk.recStreak = RECOVER.has(id) ? (atk.recStreak || 0) + 1 : 0;
+  if (EXPLODE.has(id)) (flags.exploded || (flags.exploded = {}))[side] = true;
+  if (!PROTECT.has(id) && id !== 'endure') atk.protectN = 0;
   if (mv.category === 'Status' && atk.taunt > 0) { s.log.push('  ちょうはつされていて変化技が出せない'); return; }
+  if (mv.category === 'Status' && curItem(atk) === 'Assault Vest') { s.log.push('  とつげきチョッキで変化技が出せない'); return; }
+  if (curItem(atk)?.startsWith('Choice') && id !== 'struggle') atk.choiceLock = moveName;
+  if (RAMPAGE.has(id) && !wasRampage) atk.rampage = RNG ? (rnd() < 0.5 ? 2 : 3) : 2;
 
-  if (PROTECT.has(id)) { flags.protect[side] = true; s.log.push('  まもりの体勢に入った'); return; }
-  if (RNG && def && !def.fainted && !flags.protect[foe] && !accuracyHits(s, side, atk, def, id, mv)) { s.log.push('  しかし外れた！'); luck(side, 'miss'); return; }
-  if (mv.category === 'Status') return statusMove(s, side, atk, def, id, mv, flags);
-  if (def.fainted) { s.log.push('  しかし相手がいない'); return; }
-  if (flags.protect[foe]) { s.log.push(`  ${monName(s, foe, def)}はまもった`); return; }
+  if (PROTECT.has(id)) {
+    // まもる系の連続使用：2回目以降は 1/3^n でしか成功しない（決め打ちでは失敗扱い）
+    const n = atk.protectN || 0, ok = n === 0 || (RNG && rnd() < Math.pow(1 / 3, n));
+    if (!ok) { atk.protectN = 0; s.log.push('  しかしうまくきまらなかった（連続で使うと失敗しやすい）'); return; }
+    atk.protectN = n + 1; flags.protect[side] = true; s.log.push('  まもりの体勢に入った'); return;
+  }
+  if (RNG && def && !def.fainted && !flags.protect[foe] && !accuracyHits(s, side, atk, def, id, mv)) { s.log.push('  しかし外れた！'); luck(side, 'miss'); crashDamage(s, side, atk, id); endRampage(s, side, atk); return; }
+  if (mv.category === 'Status') {
+    // いたずらごころで速くなった変化技はあくタイプに効かない／おうごんのからだは相手からの変化技を受けない
+    if (def && !def.fainted && FOE_TARGET_STATUS().has(id)) {
+      if (curAbility(atk) === 'Prankster' && curTypes(def).includes('Dark')) { s.log.push(`  しかし${monName(s, foe, def)}には効かなかった（いたずらごころの技はあくタイプに効かない）`); return; }
+      if (curAbility(def) === 'Good as Gold' && !moveIgnoresAbility(atk)) { s.log.push(`  しかし${monName(s, foe, def)}のおうごんのからだで効かなかった`); return; }
+    }
+    return statusMove(s, side, atk, def, id, mv, flags);
+  }
+  if (def.fainted) { s.log.push('  しかし相手がいない'); endRampage(s, side, atk); return; }
+  if (flags.protect[foe]) { s.log.push(`  ${monName(s, foe, def)}はまもった`); crashDamage(s, side, atk, id); endRampage(s, side, atk); return; }
   if (FIRST_TURN_ONLY.has(id) && !flags.firstTurn[side]) { s.log.push(`  しかしうまくきまらなかった（${jaMove(moveName)}は出た最初のターンのみ）`); return; }
   if (id === 'suckerpunch' && !flags.foeAttacking) { s.log.push('  しかしうまくきまらなかった（相手が攻撃技でない）'); return; }
 
@@ -1878,17 +2027,27 @@ function runMove(s, side, moveName, flags) {
     const fsd = s.sides[foe], gone = SCREEN_KEYS.filter(k => fsd[k] > 0).map(k => SCREEN_JA[k]);
     if (gone.length) { SCREEN_KEYS.forEach(k => { fsd[k] = 0; }); s.log.push(`  ${foe === 'me' ? 'こちら' : '相手'}の${gone.join('・')}を壊した！`); }
   }
-  const info = damageInfo(s, side, atk, def, moveName);
+  let info = damageInfo(s, side, atk, def, moveName);
   if (!info) { s.log.push('  （計算できない技）'); return; }
+  let fixed = false;
+  if (COUNTER[id]) {
+    // カウンター・ミラーコート・メタルバースト：このターンに受けたダメージを倍返し（先に攻撃を受けていないと失敗）
+    const [cat, mult] = COUNTER[id], t = flags.took?.[side];
+    if (!t || (cat && t.cat !== cat) || typeEff(mv.type, def) === 0) { s.log.push('  しかしうまくきまらなかった'); return; }
+    const v = Math.floor(t.dmg * mult); info = { ...info, rolls: [v], value: v, min: v, max: v }; fixed = true;
+  }
   let dmg = info.value;
-  if (RNG && dmg > 0) {
+  if (RNG && dmg > 0 && !fixed) {
     let r = info;
     if (!['Battle Armor', 'Shell Armor'].includes(curAbility(def))) expect(foe, 'crit', critRate(atk, id));
     if (rnd() < critRate(atk, id) && !['Battle Armor', 'Shell Armor'].includes(curAbility(def))) { const ci = damageInfo(s, side, atk, def, moveName, true); if (ci) { r = ci; s.log.push('  急所に当たった！'); luck(foe, 'crit'); } }
     dmg = r.rolls[Math.floor(rnd() * r.rolls.length)];
   }
-  if (dmg <= 0) { s.log.push('  効果がないようだ…'); return; }
+  if (dmg <= 0) { s.log.push('  効果がないようだ…'); crashDamage(s, side, atk, id); endRampage(s, side, atk); return; }
   if (def.sub > 0 && !mv.flags?.sound && curAbility(atk) !== 'Infiltrator') {
+    if (PIVOT.has(id) && !atk.fainted && s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active)) flags.pivot[side] = true;
+    if (RECHARGE.has(id)) atk.recharge = true;
+    tickRampage(s, side, atk, wasRampage);
     const d = Math.min(dmg, def.sub); def.sub -= d;
     s.log.push(`  みがわりに${d}ダメージ${def.sub <= 0 ? '（みがわりは消えた）' : `（残り${def.sub}）`}`);
     if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(d * mv.drain[0] / mv.drain[1])), '吸収');
@@ -1899,15 +2058,18 @@ function runMove(s, side, moveName, flags) {
   }
   if (def.disguise && info.note === 'ばけのかわ') { def.disguise = false; s.log.push('  ばけのかわがはがれた！'); }
   if (flags.endure[foe] && dmg >= def.hp) { dmg = def.hp - 1; s.log.push('  こらえた！'); }
-  if (dmg >= def.hp && def.hp === def.maxHP && !def.itemGone && def.set.item === 'Focus Sash') { dmg = def.hp - 1; def.itemGone = true; s.log.push('  きあいのタスキでもちこたえた！'); }
-  else if (dmg >= def.hp && def.hp === def.maxHP && curAbility(def) === 'Sturdy') { dmg = def.hp - 1; s.log.push('  がんじょうでもちこたえた！'); }
+  // きあいのタスキ・がんじょう：連続技は1発目で耐えても2発目以降で倒れる
+  const multi = (info.hits || 1) > 1;
+  if (dmg >= def.hp && def.hp === def.maxHP && !def.itemGone && def.set.item === 'Focus Sash') { def.itemGone = true; if (multi) s.log.push('  きあいのタスキで1発目は耐えたが…'); else { dmg = def.hp - 1; s.log.push('  きあいのタスキでもちこたえた！'); } }
+  else if (dmg >= def.hp && def.hp === def.maxHP && curAbility(def) === 'Sturdy' && !moveIgnoresAbility(atk)) { if (multi) s.log.push('  がんじょうで1発目は耐えたが…'); else { dmg = def.hp - 1; s.log.push('  がんじょうでもちこたえた！'); } }
   dmg = Math.min(dmg, def.hp);
   def.hp -= dmg;
+  (flags.took || (flags.took = {}))[foe] = { dmg, cat: mv.category };
   const eff = typeEff(mv.type, def);
   s.log.push(`  ${eff > 1 ? '効果はばつぐんだ！ ' : eff < 1 ? '効果はいまひとつ… ' : ''}${monName(s, foe, def)}に${dmg}ダメージ（${Math.round(dmg / def.maxHP * 1000) / 10}%）→ 残り ${def.hp}/${def.maxHP}　［乱数幅 ${info.min}〜${info.max}］`);
   if (curItem(def) === 'Air Balloon') { def.itemGone = true; s.log.push('  ふうせんが割れた'); }
   checkFaint(s, foe, def);
-  if (def.fainted && flags.dbond[foe] && !atk.fainted) { s.log.push(`  ${monName(s, foe, def)}のみちづれ！`); atk.hp = 0; checkFaint(s, side, atk); }
+  if (def.fainted && (flags.dbond[foe] || def.dbond) && !atk.fainted) { s.log.push(`  ${monName(s, foe, def)}のみちづれ！`); atk.hp = 0; checkFaint(s, side, atk); }
   if (!def.fainted && !def.itemGone && def.set.item === 'Sitrus Berry' && def.hp <= def.maxHP / 2) { def.itemGone = true; heal(s, foe, def, Math.floor(def.maxHP / 4), 'オボンのみ'); }
   exitCheck(s, foe, def, def.hp + dmg);
   // だっしゅつボタン：攻撃技を受けたら（ひんしでなければ）その場で交代。チャンピオンズでは攻撃側の交代技も取り消されない
@@ -1915,31 +2077,61 @@ function runMove(s, side, moveName, flags) {
     def.itemGone = true; def.exiting = true; (s.exitNeed || (s.exitNeed = {}))[foe] = true;
     s.log.push(`  ${monName(s, foe, def)}のだっしゅつボタン！ 手持ちに戻る`);
   }
-  if (id === 'fakeout' && !def.fainted && !['Inner Focus'].includes(curAbility(def))) flags.flinch[foe] = true;
+  if (id === 'fakeout' && !def.fainted && !['Inner Focus', 'Shield Dust'].includes(curAbility(def)) && curItem(def) !== 'Covert Cloak') flags.flinch[foe] = true;
+  // 受けた側の持ち物・特性
+  if (!def.fainted && eff > 1 && !def.itemGone && curItem(def) === 'Weakness Policy') { def.itemGone = true; s.log.push(`  ${monName(s, foe, def)}のじゃくてんほけん！`); applyBoosts(s, foe, def, { atk: 2, spa: 2 }); }
+  if (!def.fainted && curAbility(def) === 'Stamina') applyBoosts(s, foe, def, { def: (info.hits || 1) });
+  if (!def.fainted && curAbility(def) === 'Weak Armor' && mv.category === 'Physical') applyBoosts(s, foe, def, { def: -(info.hits || 1), spe: 2 * (info.hits || 1) });
+  if (!def.fainted && curAbility(def) === 'Rattled' && ['Bug', 'Ghost', 'Dark'].includes(mv.type)) applyBoosts(s, foe, def, { spe: 1 });
+  if (!def.fainted && ITEM_STEAL.has(id) && curItem(def) && !C.MEGA_STONES[curItem(def)] && curAbility(def) !== 'Sticky Hold') { s.log.push(`  ${monName(s, foe, def)}の${jaItem(curItem(def))}がなくなった`); def.itemGone = true; def.choiceLock = ''; }
+  if (id === 'clearsmog' && !def.fainted) { def.boosts = zeroBoosts(); s.log.push(`  ${monName(s, foe, def)}の能力変化が元に戻った`); }
   if (def.status === 'frz' && !def.fainted && (mv.type === 'Fire' || id === 'scald')) { def.status = ''; s.log.push(`  ${monName(s, foe, def)}のこおりがとけた`); }
   if (RNG) applySecondaries(s, side, atk, def, id, flags);
   // 吸収・反動・いのちのたま・接触ダメージ
   if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(dmg * mv.drain[0] / mv.drain[1])), '吸収');
   if (id === 'struggle') hurt(s, side, atk, Math.max(1, Math.floor(atk.maxHP / 4)), 'わるあがきの反動');
   else if (mv.recoil && curAbility(atk) !== 'Rock Head') hurt(s, side, atk, Math.max(1, Math.floor(dmg * mv.recoil[0] / mv.recoil[1])), '反動');
-  if (curItem(atk) === 'Life Orb') hurt(s, side, atk, Math.floor(atk.maxHP / 10), 'いのちのたま');
-  if (mv.flags?.contact && curItem(atk) !== 'Protective Pads') {
-    if (['Rough Skin', 'Iron Barbs'].includes(curAbility(def))) hurt(s, side, atk, Math.floor(atk.maxHP / 8), jaAbility(curAbility(def)));
-    if (curItem(def) === 'Rocky Helmet') hurt(s, side, atk, Math.floor(atk.maxHP / 6), 'ゴツゴツメット');
+  const sheer = curAbility(atk) === 'Sheer Force' && hasSecondary(id);
+  if (curItem(atk) === 'Life Orb' && !sheer) hurt(s, side, atk, Math.floor(atk.maxHP / 10), 'いのちのたま');
+  if (mv.flags?.contact && curItem(atk) !== 'Protective Pads' && curAbility(atk) !== 'Long Reach') {
+    const n = info.hits || 1;
+    for (let h = 0; h < n && !atk.fainted; h++) {
+      if (['Rough Skin', 'Iron Barbs'].includes(curAbility(def))) hurt(s, side, atk, Math.floor(atk.maxHP / 8), jaAbility(curAbility(def)));
+      if (curItem(def) === 'Rocky Helmet' && !def.itemGone) hurt(s, side, atk, Math.floor(atk.maxHP / 6), 'ゴツゴツメット');
+    }
+    if (!atk.fainted && ['Gooey', 'Tangling Hair'].includes(curAbility(def))) applyBoosts(s, side, atk, { spe: -1 }, 'foe');
+    if (RNG && !atk.fainted && curAbility(def) === 'Static' && canInflict(atk, 'par')) { if (rnd() < 0.3) setStatus(s, side, atk, 'par'); }
+    if (RNG && !atk.fainted && curAbility(def) === 'Flame Body' && canInflict(atk, 'brn')) { if (rnd() < 0.3) setStatus(s, side, atk, 'brn'); }
   }
-  if (SELF_AFTER[id] && !atk.fainted) applyBoosts(s, side, atk, SELF_AFTER[id]);
-  if (FOE_AFTER[id] && !def.fainted && curAbility(def) !== 'Shield Dust') applyBoosts(s, foe, def, FOE_AFTER[id], 'foe');
+  if (RNG && !def.fainted && curAbility(def) === 'Cursed Body' && !atk.fainted && !atk.disabled && rnd() < 0.3) { atk.disabled = { move: moveName, t: 4 }; s.log.push(`  ${monName(s, foe, def)}ののろわれボディ！ ${jaMove(moveName)}が出せなくなった`); }
+  if (SELF_AFTER[id] && !atk.fainted && !(sheer && Object.values(SELF_AFTER[id]).every(v => v > 0))) applyBoosts(s, side, atk, SELF_AFTER[id]);
+  if (FOE_AFTER[id] && !def.fainted && curAbility(def) !== 'Shield Dust' && !sheer) applyBoosts(s, foe, def, FOE_AFTER[id], 'foe');
+  if (SPIN.has(id) && !atk.fainted) { const sd = s.sides[side]; if (sd.sr || sd.spikes || sd.tspikes) { sd.sr = false; sd.spikes = 0; sd.tspikes = 0; s.log.push('  こちらの場のステルスロック・まきびし・どくびしが消えた'.replace('こちら', sideJa(side))); } }
+  if (RECHARGE.has(id) && !def.fainted) atk.recharge = true;
+  tickRampage(s, side, atk, wasRampage);
+  if (FORCE_OUT_HIT.has(id) && !def.fainted && !atk.fainted) { const fs = s.sides[foe]; const k = fs.team.findIndex((m, i) => !m.fainted && i !== fs.active); if (k >= 0) { s.log.push('  （ふきとばして強制交代：控えの先頭を出す想定）'); doSwitch(s, foe, k); } }
+  if (!def.fainted && !atk.fainted && active(s, foe) === def && active(s, side) === atk && !def.itemGone && curItem(def) === 'Red Card') { const as = s.sides[side]; const k = as.team.findIndex((m, i) => !m.fainted && i !== as.active); if (k >= 0) { def.itemGone = true; s.log.push(`  ${monName(s, foe, def)}のレッドカード！`); doSwitch(s, side, k); return; } }
   if (INFLICT_HIT[id] && !def.fainted && canInflict(def, INFLICT_HIT[id], id)) setStatus(s, foe, def, INFLICT_HIT[id]);
   if (def.fainted && curAbility(atk) === 'Moxie') applyBoosts(s, side, atk, { atk: 1 });
   if (def.fainted && ['Chilling Neigh', 'As One (Glastrier)'].includes(curAbility(atk))) applyBoosts(s, side, atk, { atk: 1 });
   if (def.fainted && curAbility(atk) === 'Beast Boost') { const st = calcMon(s, side, atk).stats; const k = ['atk', 'def', 'spa', 'spd', 'spe'].reduce((a, b) => st[b] > st[a] ? b : a); applyBoosts(s, side, atk, { [k]: 1 }); }
-  if (curItem(atk)?.startsWith('Choice')) s.log.push(`  （${jaItem(curItem(atk))}：以降この技しか出せない）`);
-  if (PIVOT.has(id) && !atk.fainted && s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active)) flags.pivot[side] = true;
+  if (curItem(atk)?.startsWith('Choice') && active(s, side) === atk) s.log.push(`  （${jaItem(curItem(atk))}：交代するまで${jaMove(moveName)}しか出せない）`);
+  if (active(s, side) === atk && PIVOT.has(id) && !atk.fainted && s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active)) flags.pivot[side] = true;
 }
+const hasSecondary = id => !!(chanceOf(id).sec?.length || FOE_AFTER[id] || INFLICT_HIT[id] || (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).every(v => v > 0)));
+// あばれる系：2〜3ターン同じ技を出し続け、終わるとこんらん
+function tickRampage(s, side, atk, was) {
+  if (!RAMPAGE.has(toID(atk.lastMove || '')) || atk.rampage <= 0) return;
+  if (was || true) { atk.rampage--; if (atk.rampage === 0) confuse(s, side, atk); }
+}
+function endRampage(s, side, atk) { if (atk.rampage > 0) { atk.rampage = 0; } }
+function confuse(s, side, mon) { if (mon.fainted || curAbility(mon) === 'Own Tempo') return; mon.confused = RNG ? 2 + Math.floor(rnd() * 4) : 2; s.log.push(`  ${monName(s, side, mon)}はつかれはててこんらんした`); }
+const isGrounded = mon => !curTypes(mon).includes('Flying') && curAbility(mon) !== 'Levitate' && !(curItem(mon) === 'Air Balloon' && !mon.itemGone);
 function typeEff(type, mon) { const t = gen.types.get(toID(type)); if (!t) return 1; let m = 1; for (const x of curTypes(mon)) m *= t.effectiveness[x] ?? 1; return m; }
 function statusMove(s, side, atk, def, id, mv, flags) {
   const sd = s.sides[side], fsd = s.sides[other(side)];
   const blocked = () => flags.protect[other(side)] && !['stealthrock', 'spikes', 'toxicspikes'].includes(id);
+  if (id === 'tidyup') { for (const x of ['me', 'opp']) { const d = s.sides[x]; d.sr = false; d.spikes = 0; d.tspikes = 0; } }
   if (SETUP[id]) {
     if (id === 'bellydrum') { if (atk.hp <= atk.maxHP / 2) { s.log.push('  しかしHPが足りない'); return; } hurt(s, side, atk, Math.floor(atk.maxHP / 2), 'はらだいこ'); }
     applyBoosts(s, side, atk, SETUP[id]); return;
@@ -1959,8 +2151,10 @@ function statusMove(s, side, atk, def, id, mv, flags) {
     if (FOE_STATUS_DROP[id]) { applyBoosts(s, side, atk, FOE_STATUS_DROP[id], 'foe'); return; }
     s.log.push('  （効果は計算外）'); return;
   }
-  if (id === 'stealthrock') { fsd.sr = true; s.log.push('  相手の場にステルスロック'); return; }
-  if (id === 'spikes') { fsd.spikes = Math.min(3, fsd.spikes + 1); s.log.push(`  相手の場にまきびし（${fsd.spikes}層）`); return; }
+  if (id === 'stealthrock') { if (fsd.sr) { s.log.push('  しかし失敗した（もう設置されている）'); return; } fsd.sr = true; s.log.push('  相手の場にステルスロック'.replace('相手', sideJa(other(side)))); return; }
+  if (id === 'spikes') { if (fsd.spikes >= 3) { s.log.push('  しかし失敗した（もう3層ある）'); return; } fsd.spikes++; s.log.push(`  ${sideJa(other(side))}の場にまきびし（${fsd.spikes}層）`); return; }
+  if (id === 'toxicspikes') { if ((fsd.tspikes || 0) >= 2) { s.log.push('  しかし失敗した（もう2層ある）'); return; } fsd.tspikes = (fsd.tspikes || 0) + 1; s.log.push(`  ${sideJa(other(side))}の場にどくびし（${fsd.tspikes}層）`); return; }
+  if (id === 'haze') { for (const m of [atk, def]) if (m && !m.fainted) m.boosts = zeroBoosts(); s.log.push('  全員の能力変化が元に戻った'); return; }
   if (['reflect', 'lightscreen', 'auroraveil', 'tailwind'].includes(id) && sd[id] > 0) { s.log.push(`  しかし失敗した（${jaMove(mv.name)}はまだ残り${sd[id]}ターン続いている）`); return; }
   if (id === 'defog') {
     const gone = SCREEN_KEYS.filter(k => fsd[k] > 0).map(k => SCREEN_JA[k]); SCREEN_KEYS.forEach(k => { fsd[k] = 0; });
@@ -1971,6 +2165,8 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (id === 'auroraveil') { if (s.field.weather !== 'Snow') { s.log.push('  しかし雪でないので失敗'); return; } sd.auroraveil = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push('  オーロラベールを張った'); return; }
   if (id === 'tailwind') { sd.tailwind = 4; s.log.push('  おいかぜが吹いた（4ターン）'); return; }
   if (id === 'trickroom') { s.field.trickRoom = s.field.trickRoom ? 0 : 5; s.log.push(s.field.trickRoom ? '  トリックルーム（5ターン）' : '  トリックルームが解除された'); return; }
+  if (WEATHER_MOVE[id] && s.field.weather === WEATHER_MOVE[id] && id !== 'chillyreception') { s.log.push('  しかし失敗した（もうその天気）'); return; }
+  if (TERRAIN_MOVE[id] && s.field.terrain === TERRAIN_MOVE[id]) { s.log.push('  しかし失敗した（もうそのフィールド）'); return; }
   if (WEATHER_MOVE[id]) { const w = WEATHER_MOVE[id]; s.field.weather = w; s.field.weatherT = curItem(atk) === WEATHER_ROCK[w] ? 8 : 5; s.log.push(`  天気が${WEATHER_JA[w]}になった`); if (id === 'chillyreception') flags.pivot[side] = true; return; }
   if (TERRAIN_MOVE[id]) { const t = TERRAIN_MOVE[id]; s.field.terrain = t; s.field.terrainT = curItem(atk) === 'Terrain Extender' ? 8 : 5; s.log.push(`  ${TERRAIN_JA[t]}になった`); return; }
   // 自分にかかる技
@@ -1978,7 +2174,7 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (id === 'rest') { if (atk.hp === atk.maxHP) { s.log.push('  しかしHPが満タン'); return; } atk.hp = atk.maxHP; atk.status = 'slp'; atk.sleep = 2; atk.toxN = 0; s.log.push(`  HPが全回復して眠った（2ターン動けない）`); return; }
   if (id === 'wish') { if (sd.wish) { s.log.push('  しかしうまくきまらなかった（ねがいごと待ち）'); return; } sd.wish = { t: 2, amt: Math.floor(atk.maxHP / 2) }; s.log.push('  ねがいごとをした（次のターンの終わりに回復）'); return; }
   if (id === 'endure') { flags.endure[side] = true; s.log.push('  こらえる体勢に入った'); return; }
-  if (id === 'destinybond') { flags.dbond[side] = true; s.log.push('  相手をみちづれにしようとしている'); return; }
+  if (id === 'destinybond') { flags.dbond[side] = true; atk.dbond = true; s.log.push('  相手をみちづれにしようとしている（次に自分が動くまで）'); return; }
   if (id === 'batonpass') { if (sd.team.some((m, i) => !m.fainted && i !== sd.active)) { sd.passBoosts = true; flags.pivot[side] = true; } else s.log.push('  しかし控えがいない'); return; }
   if (id === 'revivalblessing') { const k = sd.team.findIndex(m => m.fainted); if (k < 0) { s.log.push('  しかしうまくきまらなかった'); return; } const m = sd.team[k]; m.fainted = false; m.hp = Math.floor(m.maxHP / 2); s.log.push(`  ${jaSpecies(curSpecies(m))}がHP半分で復活した`); return; }
   if (id === 'perishsong') { for (const [x, m] of [[side, atk], [other(side), def]]) if (!m.fainted && !m.perish && curAbility(m) !== 'Soundproof') m.perish = 4; s.log.push('  ほろびのうた（3ターン後に場の両者がたおれる）'); return; }
@@ -1986,7 +2182,8 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (blocked()) { s.log.push(`  ${monName(s, other(side), def)}はまもった`); return; }
   const subBlocks = def.sub > 0 && curAbility(atk) !== 'Infiltrator' && !mv.flags?.sound;
   if (id === 'yawn') { if (subBlocks || def.yawn || !canInflict(def, 'slp', id)) { s.log.push('  しかしうまくきまらなかった'); return; } def.yawn = 2; s.log.push(`  ${monName(s, other(side), def)}はねむけをさそわれた（次のターンの終わりに眠る）`); return; }
-  if (id === 'taunt') { if (curAbility(def) === 'Oblivious' || def.taunt > 0) { s.log.push('  しかし効かなかった'); return; } def.taunt = 3; s.log.push(`  ${monName(s, other(side), def)}はちょうはつに乗った（3ターン変化技が出せない）`); return; }
+  if (id === 'disable') { if (!def.lastMove || def.disabled) { s.log.push('  しかしうまくきまらなかった'); return; } def.disabled = { move: def.lastMove, t: 4 }; s.log.push(`  ${monName(s, other(side), def)}の${jaMove(def.lastMove)}をかなしばりにした`); return; }
+  if (id === 'taunt') { if (curAbility(def) === 'Oblivious' || def.taunt > 0) { s.log.push('  しかし効かなかった'); return; } def.taunt = flags.acted?.[other(side)] ? 4 : 3; s.log.push(`  ${monName(s, other(side), def)}はちょうはつに乗った（3ターン変化技が出せない）`); return; }
   if (id === 'encore') { if (!def.lastMove) { s.log.push('  しかしうまくきまらなかった'); return; } def.encore = 3; s.log.push(`  ${monName(s, other(side), def)}はアンコールを受けた（3ターン${jaMove(def.lastMove)}しか出せない）`); return; }
   if (id === 'leechseed') { if (subBlocks || curTypes(def).includes('Grass') || def.seeded) { s.log.push('  しかし効かなかった'); return; } def.seeded = true; s.log.push(`  ${monName(s, other(side), def)}にやどりぎのタネを植えつけた`); return; }
   if (id === 'painsplit') { if (subBlocks) { s.log.push('  しかし効かなかった'); return; } const avg = Math.floor((atk.hp + def.hp) / 2); atk.hp = Math.min(atk.maxHP, avg); def.hp = Math.min(def.maxHP, avg); s.log.push(`  おたがいのHPを分け合った（こちら側${atk.hp}/${atk.maxHP}・相手側${def.hp}/${def.maxHP}）`.replace('こちら側', sideJa(side) + '側').replace('相手側', sideJa(other(side)) + '側')); return; }
@@ -2005,19 +2202,25 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (subBlocks && (INFLICT[id] || FOE_STATUS_DROP[id])) { s.log.push('  みがわりに防がれた'); return; }
   if (INFLICT[id]) {
     const st = INFLICT[id];
-    if (s.field.terrain === 'Misty' && !curTypes(def).includes('Flying')) { s.log.push('  ミストフィールドで防がれた'); return; }
-    if (s.field.terrain === 'Electric' && st === 'slp') { s.log.push('  エレキフィールドで防がれた'); return; }
+    if (s.field.terrain === 'Misty' && isGrounded(def)) { s.log.push('  ミストフィールドで防がれた'); return; }
+    if (s.field.terrain === 'Electric' && st === 'slp' && isGrounded(def)) { s.log.push('  エレキフィールドで防がれた'); return; }
     if (canInflict(def, st, id)) setStatus(s, other(side), def, st); else s.log.push('  しかし効かなかった');
     return;
   }
-  if (FOE_STATUS_DROP[id]) { applyBoosts(s, other(side), def, FOE_STATUS_DROP[id], 'foe'); if (id === 'partingshot') flags.pivot[side] = true; return; }
-  if (['haze', 'clearsmog'].includes(id)) { atk.boosts = zeroBoosts(); def.boosts = zeroBoosts(); s.log.push('  全員の能力変化が元に戻った'); return; }
+  if (FOE_STATUS_DROP[id]) {
+    const before = JSON.stringify(def.boosts); applyBoosts(s, other(side), def, FOE_STATUS_DROP[id], 'foe');
+    // すてゼリフ：能力がひとつも下がらなかったら交代しない
+    if (id === 'partingshot') { if (JSON.stringify(def.boosts) !== before) flags.pivot[side] = true; else s.log.push('  しかし能力が下がらなかったので交代しない'); }
+    return;
+  }
   if (PIVOT.has(id)) { flags.pivot[side] = true; return; }
   s.log.push('  （この技の効果はシミュレーション対象外）');
 }
 
 function endOfTurn(s) {
-  const order = ['me', 'opp'];
+  const order = ['me', 'opp'].sort((a, b) => { const x = active(s, a), y = active(s, b); return (y && !y.fainted ? speedOf(s, b, y) : 0) - (x && !x.fainted ? speedOf(s, a, x) : 0); });
+  // ねがいごと：場のポケモンがひんしでもカウントは進む
+  for (const side of order) { const sd = s.sides[side]; if (sd.wish && --sd.wish.t === 0) { const m = active(s, side); if (m && !m.fainted) heal(s, side, m, sd.wish.amt, 'ねがいごと'); sd.wish = null; } }
   for (const side of order) {
     const mon = active(s, side); if (!mon || mon.fainted || mon.exiting) continue;
     const w = s.field.weather, ab = curAbility(mon), t = curTypes(mon);
@@ -2032,10 +2235,9 @@ function endOfTurn(s) {
     if (mon.status === 'brn') hurt(s, side, mon, Math.floor(mon.maxHP / 16), 'やけど');
     if (!mon.fainted && !mon.status && curItem(mon) === 'Toxic Orb' && canInflict(mon, 'tox')) setStatus(s, side, mon, 'tox');
     if (!mon.fainted && !mon.status && curItem(mon) === 'Flame Orb' && canInflict(mon, 'brn')) setStatus(s, side, mon, 'brn');
-    if (!mon.fainted && ab === 'Speed Boost') applyBoosts(s, side, mon, { spe: 1 });
+    if (!mon.fainted && ab === 'Speed Boost' && mon.enteredTurn !== s.turn) applyBoosts(s, side, mon, { spe: 1 });
     if (!mon.fainted && mon.seeded) { const foeMon = active(s, other(side)); const d = Math.min(mon.hp, Math.floor(mon.maxHP / 8)); hurt(s, side, mon, d, 'やどりぎのタネ'); if (foeMon && !foeMon.fainted) heal(s, other(side), foeMon, d, 'やどりぎのタネ'); }
-    const sd = s.sides[side];
-    if (sd.wish) { if (--sd.wish.t === 0) { heal(s, side, mon, sd.wish.amt, 'ねがいごと'); sd.wish = null; } }
+    if (mon.disabled && --mon.disabled.t <= 0) mon.disabled = null;
     if (!mon.fainted && mon.yawn) { if (--mon.yawn === 0 && canInflict(mon, 'slp', 'yawn')) setStatus(s, side, mon, 'slp'); }
     if (!mon.fainted && mon.perish) { mon.perish--; s.log.push(`  ${monName(s, side, mon)}のほろびのカウント ${mon.perish}`); if (mon.perish === 0) { mon.hp = 0; checkFaint(s, side, mon); } }
     if (mon.taunt > 0) mon.taunt--;
@@ -2106,10 +2308,11 @@ function hpLeftHTML(curHP, maxHP, minD, maxD, midD) {
   const pc = x => Math.max(0, Math.min(100, x / maxHP * 100)), r1 = x => Math.round(x * 10) / 10;
   const remHi = pc(curHP - minD), remLo = pc(curHP - maxD), remMid = midD == null ? null : pc(curHP - midD);
   const ref = remMid ?? (remLo + remHi) / 2, col = ref > 50 ? 'var(--hp-hi)' : ref > 20 ? 'var(--hp-mid)' : 'var(--hp-lo)';
+  if (maxD <= 0) return '<div class="small muted">効果なし</div>';
   const txt = remHi <= 0 ? '<b class="ko">倒せる</b>' : remLo <= 0 ? `残り <b>0〜${r1(remHi)}%</b> <span class="ko">乱数で倒せる</span>`
-    : `残り <b>${remMid != null ? r1(remMid) + '%' : `${r1(remLo)}〜${r1(remHi)}%`}</b>${remMid != null ? `（${r1(remLo)}〜${r1(remHi)}%）` : ''}`;
+    : `残り <b>${remMid != null ? r1(remMid) + '%' : `${r1(remLo)}〜${r1(remHi)}%`}</b>${remMid != null && r1(remLo) !== r1(remHi) ? `<span class="nw">（${r1(remLo)}〜${r1(remHi)}%）</span>` : ''}`;
   return `<div class="hpleft"><i style="width:${remLo}%;background:${col}"></i><i style="width:${remHi - remLo}%;background:${col};opacity:.4"></i></div>
-    <div class="small">${txt}</div><div class="small muted">ダメージ ${r1(minD / maxHP * 100)}〜${r1(maxD / maxHP * 100)}%</div>`;
+    <div class="small">${txt}</div><div class="small muted dmgline">ダメージ ${r1(minD / maxHP * 100) === r1(maxD / maxHP * 100) ? r1(maxD / maxHP * 100) : `${r1(minD / maxHP * 100)}〜${r1(maxD / maxHP * 100)}`}%</div>`;
 }
 // 相手がその技を打つ確率（推定）＝「その技を持っている確率（採用率）」×「持っていたら選ぶ度合い（判断のスコア）」を合計100%にならしたもの
 function useProb(opts) {
@@ -2133,22 +2336,26 @@ function resolve1(prev, acts) {
     u[a.move] = (u[a.move] || 0) + 1;
   }
   if (prev.pending) {
-    for (const side of Object.keys(prev.pending)) doSwitch(s, side, acts[side].to);
+    const sw = Object.keys(prev.pending); for (const side of sw) doSwitch(s, side, acts[side].to, false); entryBoth(s, sw);
     s.label = `${prev.turn}ターン目のあと 交代`; s.pending = null; settle(s); return s;
   }
   s.turn = prev.turn + 1; s.label = `${s.turn}ターン目`;
   s.log.push(`―― ${s.turn}ターン目 ――`);
   s.log.push(...ppOut);
-  const flags = { protect: {}, flinch: {}, pivot: {}, firstTurn: {}, endure: {}, dbond: {}, foeAttacking: false };
+  const flags = { protect: {}, flinch: {}, pivot: {}, firstTurn: {}, endure: {}, dbond: {}, acted: {}, took: {}, foeAttacking: false };
   for (const side of ['me', 'opp']) flags.firstTurn[side] = !s.sides[side].stayed;
-  // 交代が先
-  for (const side of ['me', 'opp']) if (acts[side].type === 'switch') doSwitch(s, side, acts[side].to);
+  // 交代が先（両方交代なら、出し終わってから素早さ順に登場時の効果）
+  { const sw = ['me', 'opp'].filter(x => acts[x].type === 'switch'); for (const x of sw) doSwitch(s, x, acts[x].to, sw.length < 2); if (sw.length === 2) entryBoth(s, sw); }
+  // 固定された技（こだわり・あばれる・溜め技の2ターン目）は、その技として順番を決める
+  for (const side of ['me', 'opp']) if (acts[side].type === 'move') { const f = forcedMove(active(s, side)); if (f) acts[side] = { ...acts[side], move: f }; }
   // メガシンカ（素早さは進化後で判定）
   for (const side of ['me', 'opp']) if (acts[side].type === 'move' && acts[side].mega && canMega(s, side)) doMega(s, side);
   const { movers, info } = order(s, acts);
+  const startActive = { me: s.sides.me.active, opp: s.sides.opp.active };
   if (!RNG && movers.length === 2 && info.me.pr === info.opp.pr && info.me.spe === info.opp.spe) s.log.push('（同速：こちら先攻として計算。実際は50%）');
   movers.forEach((side, i) => {
     if (flags.exited?.[side]) return; // ききかいひで交代済み：出てきたポケモンはこのターン行動しない
+    if (s.sides[side].active !== startActive[side]) return; // ふきとばし等で入れ替えられた：出てきたポケモンは行動しない
     const foeAct = acts[other(side)];
     flags.foeAttacking = i === 0 && foeAct.type === 'move' && new C.Move(gen, foeAct.move).category !== 'Status';
     runMove(s, side, acts[side].move, flags);
@@ -2165,7 +2372,12 @@ function resolve1(prev, acts) {
     processExits(s, acts, flags);
   });
   endOfTurn(s);
-  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side] && !flags.exited?.[side];
+  // 相手が失敗した技（ふいうちの空振り等）を3ターン覚えておく（決め打ちモードの相手は、しばらく同じ失敗をしない）
+  { const of = {}; for (const [k, v] of Object.entries(prev.oppFail || {})) if (v > 1) of[k] = v - 1;
+    const L = s.log.filter(l => typeof l === 'string'); L.forEach((l, i) => { const m = l.match(/^相手の.+?の(.+)！$/); if (m && /^\s+しかし(うまくきまらなかった|失敗|効かなかった)/.test(L[i + 1] || '')) of[m[1]] = 3; });
+    if (Object.keys(of).length) s.oppFail = of; else delete s.oppFail; }
+  { const st = progressKey(s) === progressKey(prev) ? (prev.stall || 0) + 1 : 0; if (st) s.stall = st; else delete s.stall; }
+  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side] && !flags.exited?.[side] && s.sides[side].active === startActive[side];
   // （交代技はその場で処理済み。ここに残るのは控えがいない等で交代しなかったもの）
   const piv = [];
   if (piv.length) { s.pivotNeed = {}; for (const x of piv) { s.pivotNeed[x] = true; s.log.push(`（${sideJa(x)}は交代技：次の手順で交代先を選択。※本来は技の直後に交代）`); } }
@@ -2179,6 +2391,7 @@ function moveOptions(s, side, override = null) {
   const usage = usageById[toID(atk.set.species)];
   const pctOf = n => usage?.moves.find(m => m.name === n)?.pct ?? null;
   let names = override || atk.set.moves.filter(Boolean);
+  { const lock = forcedMove(atk); if (lock) names = [lock]; }
   if (!names.length) names = ['Struggle'];
   const threat = maxThreat(s, other(side), def, atk); // 相手からの最大被ダメ割合
   const iAmFaster = speedOf(s, side, atk) > speedOf(s, other(side), def) !== !!s.field.trickRoom;
@@ -2203,7 +2416,7 @@ function moveOptions(s, side, override = null) {
       if (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).some(v => v < 0)) score -= 3;
     } else {
       const physFoe = (() => { try { const st = calcMon(s, other(side), def).stats; return st.atk >= st.spa; } catch { return true; } })();
-      if (SETUP[id]) { score = threat < 0.4 ? 70 : threat < 0.7 ? 35 : 5; why = threat < 0.4 ? '受けに余裕→積み' : '積む余裕なし'; }
+      if (SETUP[id]) { score = threat < 0.4 ? 70 : threat < 0.7 ? 35 : 5; why = threat < 0.4 ? '余裕があるので積み技' : '積み技を使う余裕なし'; }
       else if (RECOVER.has(id)) { score = atk.hp < atk.maxHP * 0.55 && threat < 0.5 ? 75 : 5; why = '回復'; }
       else if (PROTECT.has(id)) { score = 8; why = '様子見'; }
       else if (id === 'stealthrock' || id === 'spikes') { score = s.sides[other(side)].sr && id === 'stealthrock' ? 0 : threat < 0.6 ? 55 : 25; why = '設置'; }
@@ -2255,9 +2468,9 @@ function displayMoves(s, side) {
       const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit', 'struggle'].includes(toID(n))) continue;
       const r = damageInfo(s, side, atk, def, n); if (r && !r.status && r.value > (best?.v ?? shown)) best = { n, v: r.value };
     }
-    if (best) { names.push(best.n); tags[best.n] = '最大打点（採用率外）'; }
+    if (best) { names.push(best.n); tags[best.n] = 'データ外で一番強い技'; }
   }
-  if (atk.set.fixed) names.forEach((n, i) => { if (i >= splitAt && !tags[n]) tags[n] = '登録外'; });
+
   if (!names.length) names = ['Struggle'];
   return { names, tags, splitAt };
 }
@@ -2271,7 +2484,7 @@ function maxThreat(s, side, atk, def) {
 function getBattle() {
   const b = load('battle', null);
   if (!b || !Array.isArray(b.history) || !b.history.length) return null;
-  if (!b.history.every(h => h && ['me', 'opp'].every(x => Array.isArray(h.sides?.[x]?.team) && h.sides[x].team.length && h.sides[x].team.every(m => m && m.set && typeof m.set.species === 'string')))) return null; // 形が壊れていたら無かったことにする
+  if (!b.history.every(h => h && h.field && typeof h.field === 'object' && ['me', 'opp'].every(x => Number.isInteger(h.sides?.[x]?.active) && h.sides[x].active >= 0 && h.sides[x].active < (h.sides[x].team?.length || 0) && Array.isArray(h.sides?.[x]?.team) && h.sides[x].team.length && h.sides[x].team.every(m => m && m.set && typeof m.set.species === 'string')))) return null; // 形が壊れていたら無かったことにする
   if (!Number.isInteger(b.cur) || b.cur < 0 || b.cur >= b.history.length) b.cur = b.history.length - 1;
   if (!b.plan || typeof b.plan !== 'object') b.plan = {};
   return b;
@@ -2304,7 +2517,7 @@ function renderBattle() {
   </div>
   ${noteHTML('計算モードと運の扱い', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', ...RANDOM_NOTES])}
   <div class="timeline">${tl}</div>
-  ${B.cur < B.history.length - 1 ? '<div class="warnbox">過去のターンを表示中。ここから別の行動で確定すると、これより後のターンは置き換わります。</div>' : ''}
+  ${B.cur < B.history.length - 1 ? `<div class="warnbox">過去のターンを表示中。ここから別の行動で確定すると、これより後の${B.history.length - 1 - B.cur}ターン分は置き換わります。</div>` : ''}
   <div class="fieldbar">${fieldText(s)}</div>
   ${s.over ? '' : editorHTML(s)}
   <div class="arena" style="margin-top:8px">
@@ -2318,7 +2531,7 @@ function renderBattle() {
       <div class="mc-title">▶ 自分で進める</div>
       <div class="mc-desc">上の表で選んだ行動（●の行）で${s.pending ? '交代を確定します' : `${s.turn + 1}ターン目を進めます`}。</div>
       <div class="mc-spacer"></div>
-      <button class="primary mc-btn" id="b-go">${s.pending ? '交代を確定する' : `この選択で${s.turn + 1}ターン目を確定`}</button>
+      <button class="primary mc-btn" id="b-go">${s.pending ? '交代を確定する' : B.cur < B.history.length - 1 ? `ここから別の行動で進める（後の${B.history.length - 1 - B.cur}ターン分は置き換わります）` : `この選択で${s.turn + 1}ターン目を確定`}</button>
     </div>
     <div class="modecard ai">
       <div class="mc-title">🧠 この局面から自動で決着まで（勝敗予測）</div>
@@ -2367,11 +2580,12 @@ function renderBattle() {
   app.querySelector('#b-setup2').onclick = () => go('setup');
   const goBtn = app.querySelector('#b-go');
   if (goBtn) goBtn.onclick = async () => {
+    if (goBtn.disabled) return; goBtn.disabled = true; // ダブルクリックで2ターン進まないように
     const next = resolve1(s, actsFromPlan(s, plan));
     // 先のターンがあり、同じ結果になるなら（読み込んだ流れの見返しなど）そのまま1手進むだけ
     const ahead = B.history[B.cur + 1];
     if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; save('battle', B); renderBattle(); return; }
-    if (ahead && !await ask(`${ahead.label}以降のターンを置き換えます。よろしいですか？`)) return;
+    if (ahead && !await ask(`${ahead.label}以降のターンを置き換えます。よろしいですか？`)) { goBtn.disabled = false; return; }
     B.history = B.history.slice(0, B.cur + 1); B.history.push(next); B.cur++;
     for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
     save('battle', B); renderBattle();
@@ -2408,7 +2622,7 @@ function editorHTML(s) {
       <div class="ed-row"><label>HP <input type="number" data-e="${side}.hp" min="1" max="${m.maxHP}" value="${m.hp}" style="width:64px">/${m.maxHP}</label>
         <label>状態 ${sel(`${side}.status`, STJ_ALL, m.status)}</label>
         ${m.set.item && !C.MEGA_STONES?.[m.set.item] ? chk(`${side}.itemGone`, m.itemGone, '持ち物消費済') : ''}</div>`}
-      <div class="ed-row">${chk(`${side}.sr`, d.sr, 'ステロ')}<label>まきびし ${sel(`${side}.spikes`, { 0: 'なし', 1: '1層', 2: '2層', 3: '3層' }, d.spikes)}</label></div>
+      <div class="ed-row">${chk(`${side}.sr`, d.sr, 'ステルスロック')}<label>まきびし ${sel(`${side}.spikes`, { 0: 'なし', 1: '1層', 2: '2層', 3: '3層' }, d.spikes)}</label></div>
       <div class="ed-row">${chk(`${side}.reflect`, d.reflect > 0, 'リフレクター')}${chk(`${side}.lightscreen`, d.lightscreen > 0, 'ひかりのかべ')}${chk(`${side}.auroraveil`, d.auroraveil > 0, 'オーロラベール')}${chk(`${side}.tailwind`, d.tailwind > 0, 'おいかぜ')}</div>
     </div>`;
   };
@@ -2439,7 +2653,7 @@ function applyEdit(s, key, val) {
   if (k === 'hp') { if (String(val).trim() === '' || isNaN(+val)) return; const v = Math.max(1, Math.min(m.maxHP, Math.round(+val) || 1)); m.hp = v; return note(`${who}のHP→${v}/${m.maxHP}`); }
   if (k === 'status') { m.status = val; m.sleep = val === 'slp' ? 2 : 0; m.toxN = val === 'tox' ? 1 : 0; return note(`${who}の状態→${STJ_ALL[val]}`); }
   if (k === 'itemGone') { m.itemGone = !!val; return note(`${who}の持ち物${val ? '消費済' : 'あり'}`); }
-  if (k === 'sr') { d.sr = !!val; return note(`${who}の場のステロ${val ? 'あり' : 'なし'}`); }
+  if (k === 'sr') { d.sr = !!val; return note(`${who}の場のステルスロック${val ? 'あり' : 'なし'}`); }
   if (k === 'spikes') { d.spikes = +val; return note(`${who}の場のまきびし→${val}層`); }
   if (['reflect', 'lightscreen', 'auroraveil'].includes(k)) { d[k] = val ? 5 : 0; return note(`${who}の${{ reflect: 'リフレクター', lightscreen: 'ひかりのかべ', auroraveil: 'オーロラベール' }[k]}${val ? 'あり' : 'なし'}`); }
   if (k === 'tailwind') { d.tailwind = val ? 4 : 0; return note(`${who}のおいかぜ${val ? 'あり' : 'なし'}`); }
@@ -2451,7 +2665,7 @@ function fieldText(s) {
   if (s.field.trickRoom) f.push(`トリックルーム（残${s.field.trickRoom}）`);
   for (const side of ['me', 'opp']) {
     const d = s.sides[side], x = [];
-    if (d.sr) x.push('ステロ'); if (d.spikes) x.push(`まきびし${d.spikes}`); if (d.reflect) x.push(`リフレクター${d.reflect}`); if (d.lightscreen) x.push(`ひかりのかべ${d.lightscreen}`); if (d.auroraveil) x.push(`オーロラベール${d.auroraveil}`); if (d.tailwind) x.push(`おいかぜ${d.tailwind}`);
+    if (d.sr) x.push('ステルスロック'); if (d.spikes) x.push(`まきびし${d.spikes}`); if (d.reflect) x.push(`リフレクター${d.reflect}`); if (d.lightscreen) x.push(`ひかりのかべ${d.lightscreen}`); if (d.auroraveil) x.push(`オーロラベール${d.auroraveil}`); if (d.tailwind) x.push(`おいかぜ${d.tailwind}`);
     if (x.length) f.push(`${sideJa(side)}の場：${x.join('・')}`);
   }
   return f.length ? f.map(t => `<span class="pill">${esc(t)}</span>`).join('') : '<span class="muted">場の状態：なし</span>';
@@ -2553,7 +2767,7 @@ function actionsHTML(s0, plan) {
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
           <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${(() => { const used = s0.ppUsed?.[side]?.[s0.sides[side].active]?.[o.name] || 0, max = movePP(o.name); return used && max !== Infinity ? `<span class="pill ${used >= max ? 'ppout' : ''}">PP ${max - used}/${max}</span>` : ''; })()}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
-          <td class="num">${prob ? `<b>${Math.round(prob[o.name] * 100)}%</b><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>` : o.pct != null ? o.pct + '%' : '-'}</td>
+          <td class="num">${prob ? (prob[o.name] > 0 ? `<b>${Math.round(prob[o.name] * 100)}%</b><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>` : `<span class="muted">—</span><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>`) : o.pct != null ? o.pct + '%' : '-'}</td>
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
       h += '</table>';
@@ -2581,7 +2795,7 @@ function actionsHTML(s0, plan) {
     const sw = switchOptions(s, side, foeMove);
     if (sw.length) {
       h += `<h3 style="margin-top:10px">${s.pending ? '交代先を選ぶ' : '交代'}</h3><table class="moves swtbl">
-        <tr><th></th><th>控え</th><th>受けるダメージ${foeMove ? `（${esc(jaMove(foeMove))}）` : ''}</th><th>交代後の最大打点</th></tr>`;
+        <tr><th></th><th>控え</th><th>受けるダメージ${foeMove ? `（${esc(jaMove(foeMove))}）` : ''}</th><th>交代後の一番強い技</th></tr>`;
       sw.forEach((o, k) => {
         const sel = p.type === 'switch' && p.to === o.idx;
         const pctTaken = o.r ? Math.round(o.r.value / o.mon.maxHP * 1000) / 10 : 0;
