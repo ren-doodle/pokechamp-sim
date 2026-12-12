@@ -674,9 +674,24 @@ function renderSetup() {
   <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
   <div class="muted small">「与」＝こちらの最大打点（${modeLabel()}の値・相手HPに対する%）、「被」＝相手の技で受ける最大ダメージ、「速」＝どちらが先に動くか（素早さ実数値）。メガシンカは考慮しない素の状態</div>
   ${matrixHTML(team, setup)}
-  <div class="confirm"><button class="primary" id="s-start" ${setup.myPick.length && setup.opp.length ? '' : 'disabled'}>${setup.myPick.length || '?'} vs ${setup.opp.length || '?'} でシミュレーション開始 ▶</button>
-    <button id="s-solve" ${setup.myPick.length && setup.opp.length ? '' : 'disabled'}>🧠 お互い最善手なら？（勝敗予測）</button>${depthSelect()}
-  ${getBattle() ? '<span class="muted small">※開始すると進行中のシミュレーションは上書きされます</span>' : ''}</div>
+  ${(() => {
+    const ready = setup.myPick.length && setup.opp.length, vs = `${setup.myPick.length || '?'} vs ${setup.opp.length || '?'}`;
+    return `<div class="modecards">
+    <div class="modecard">
+      <div class="mc-title">▶ 自分で進める</div>
+      <div class="mc-desc">1ターンずつ、こちらと相手の行動を選んで進めます。</div>
+      <div class="mc-spacer"></div>
+      <button class="primary mc-btn" id="s-start" ${ready ? '' : 'disabled'}>${vs} でシミュを始める</button>
+      ${getBattle() ? '<div class="mc-note">※進行中のシミュは上書きされます</div>' : ''}
+    </div>
+    <div class="modecard ai">
+      <div class="mc-title">🧠 自動で決着まで（勝敗予測）</div>
+      <div class="mc-desc">お互いが最善手を選び続けたら、どちらが勝つかを最後まで計算します。</div>
+      <label class="mc-opt">読みの深さ ${depthSelect()}</label>
+      <button class="primary mc-btn" id="s-solve" ${ready ? '' : 'disabled'}>${vs} の勝敗を予測する</button>
+    </div></div>
+    ${ready ? '' : '<div class="mc-note" style="text-align:center">こちらと相手のポケモンを1体以上選ぶと押せます</div>'}`;
+  })()}
   <div id="s-solve-out"></div>`;
   { const b = app.querySelector('#s-solve'); if (b) b.onclick = () => { b.disabled = true; runSolver(app.querySelector('#s-solve-out'), initialState(team, setup)).finally(() => { b.disabled = false; }); }; }
 
@@ -917,8 +932,8 @@ function actWho(s, side, a) {
 }
 let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
 const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
-  <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>読みの深さ：標準（2ターン先・数秒）</option>
-  <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>読みの深さ：じっくり（3ターン先・数十秒〜1分）</option></select>`;
+  <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先・数秒）</option>
+  <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
 async function solveGame(s0, depth, onProgress) {
   let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
   const line = [{ state: s, acts: null }];
@@ -1565,8 +1580,19 @@ function renderBattle() {
     ${sideHTML(s, 'opp')}
   </div>
   ${s.over ? `<div class="result">${{ me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[s.over]}（${s.turn}ターン）<div style="margin-top:10px"><button class="primary" id="b-new" type="button">新しいシミュへ ▶</button></div></div>` : actionsHTML(s, plan)}
-  ${!s.over ? `<div class="confirm"><button class="primary" id="b-go">${s.pending ? '交代を確定' : `この選択で${s.turn + 1}ターン目を確定`} ▶</button>
-    <button id="b-solve" type="button">🧠 この局面からお互い最善手なら？</button>${depthSelect()}</div><div id="b-solve-out"></div>` : ''}
+  ${!s.over ? `<div class="modecards">
+    <div class="modecard">
+      <div class="mc-title">▶ 自分で進める</div>
+      <div class="mc-desc">上の表で選んだ行動（●の行）で${s.pending ? '交代を確定します' : `${s.turn + 1}ターン目を進めます`}。</div>
+      <div class="mc-spacer"></div>
+      <button class="primary mc-btn" id="b-go">${s.pending ? '交代を確定する' : `この選択で${s.turn + 1}ターン目を確定`}</button>
+    </div>
+    <div class="modecard ai">
+      <div class="mc-title">🧠 この局面から自動で決着まで（勝敗予測）</div>
+      <div class="mc-desc">上で選んだ行動とは関係なく、ここからお互いが最善手を選び続けたらどうなるかを計算します。</div>
+      <label class="mc-opt">読みの深さ ${depthSelect()}</label>
+      <button class="primary mc-btn" id="b-solve" type="button">この局面からの勝敗を予測する</button>
+    </div></div><div id="b-solve-out"></div>` : ''}
   <h3>ログ（${esc(s.label)}）</h3>
   <div class="log">${esc(s.log.join('\n'))}</div>`;
 

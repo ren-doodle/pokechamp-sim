@@ -221,3 +221,33 @@ a{color:var(--link,#93c5fd)}
 .solve-depth{max-width:100%}
 @media (max-width:700px){.confirm{flex-wrap:wrap}.solve-depth{width:100%;font-size:14px}}
 .pill.ppout{background:#7a2a2a;color:#fff}
+/* 開始方法の2択カード（自分で進める／自動で決着まで） */
+.modecards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:16px 0}
+.modecard{display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.modecard.ai{}
+.modecard.solo{margin:12px 0}
+.mc-title{font-weight:800;font-size:15px}
+.mc-desc{font-size:12px;color:var(--muted);line-height:1.5}
+.mc-spacer{flex:1}
+.mc-opt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.mc-opt select{flex:1;min-width:0}
+.mc-btn{width:100%;font-size:15px;padding:12px 10px;margin-top:auto}
+.mc-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mc-row .mc-opt{flex:1;min-width:220px}.mc-row .mc-btn{width:auto;flex:1;min-width:220px;margin-top:0}
+.mc-note{font-size:11px;color:var(--muted)}
+@media (max-width:700px){.modecards{grid-template-columns:minmax(0,1fr)}}
+/* メインの操作ボタンは紫で目立たせる（ダークテーマの一括指定に負けないように） */
+[data-theme=dark] button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+[data-theme=dark] button.primary:hover{filter:brightness(1.1);background:var(--accent)}
+[data-theme=dark] button.primary:disabled{background:var(--panel2);border-color:var(--line);color:var(--muted);cursor:not-allowed}
+/* スマホ：勝敗予測の表は1手ずつカード表示（手順→こちら｜相手→起きたこと） */
+@media (max-width:700px){
+  table.solve,table.solve tbody{display:block}
+  table.solve tr:first-child{display:none}
+  table.solve tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  table.solve td{border:none;padding:0}
+  table.solve td:nth-child(1){grid-column:1/3;font-weight:700;color:var(--accent)}
+  table.solve td:nth-child(2)::before{content:"こちら";display:block;font-size:10px;color:var(--muted)}
+  table.solve td:nth-child(3)::before{content:"相手";display:block;font-size:10px;color:var(--muted)}
+  table.solve td:nth-child(4){grid-column:1/3;margin-top:4px;padding:6px;background:var(--panel2);border-radius:6px}
+}
