@@ -1648,6 +1648,12 @@ function hpLeftHTML(curHP, maxHP, minD, maxD, midD) {
   return `<div class="hpleft"><i style="width:${remLo}%;background:${col}"></i><i style="width:${remHi - remLo}%;background:${col};opacity:.4"></i></div>
     <div class="small">${txt}</div><div class="small muted">ダメージ ${r1(minD / maxHP * 100)}〜${r1(maxD / maxHP * 100)}%</div>`;
 }
+// 相手がその技を打つ確率（推定）＝「その技を持っている確率（採用率）」×「持っていたら選ぶ度合い（判断のスコア）」を合計100%にならしたもの
+function useProb(opts) {
+  const w = opts.map(o => ((o.pct ?? 2) / 100) * Math.exp(Math.min(o.score, 140) / 20));
+  const sum = w.reduce((a, b) => a + b, 0) || 1;
+  return Object.fromEntries(opts.map((o, k) => [o.name, w[k] / sum]));
+}
 // 場に出た最初のターンしか成功しない技（ねこだまし・であいがしら）
 const FIRST_TURN_ONLY = new Set(['fakeout', 'firstimpression']);
 const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
@@ -2062,9 +2068,12 @@ function actionsHTML(s0, plan) {
       const rec = moveOptions(s, side)[0]?.name;
       const dm = displayMoves(s, side);
       const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
-      const opts = dm.names.map(n => byName[n]).filter(Boolean);
-      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
-        + `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
+      let opts = dm.names.map(n => byName[n]).filter(Boolean);
+      // 相手側：使ってくる確率（推定）の高い順に並べる
+      const prob = side === 'opp' ? useProb(opts) : null;
+      if (prob) opts = [...opts].sort((a, b) => prob[b.name] - prob[a.name]);
+      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうか（判断の点数）を掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
+        + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率（推定）' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;
         const i = o.info;
@@ -2073,12 +2082,12 @@ function actionsHTML(s0, plan) {
           return hpLeftHTML(foe.hp, foe.maxHP, i.min, i.max, i.value) + (i.note ? `<span class="small"> ${esc(i.note)}</span>` : '');
         })();
         const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
-        if (k === dm.splitAt && k < opts.length) h += `<tr class="sep"><td></td><td colspan="5" class="small muted">▼ 登録していない技（使用率順・試し用）</td></tr>`;
+        if (!prob && k === dm.splitAt && k < opts.length) h += `<tr class="sep"><td></td><td colspan="5" class="small muted">▼ 登録していない技（使用率順・試し用）</td></tr>`;
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
           <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${(() => { const used = s0.ppUsed?.[side]?.[s0.sides[side].active]?.[o.name] || 0, max = movePP(o.name); return used && max !== Infinity ? `<span class="pill ${used >= max ? 'ppout' : ''}">PP ${max - used}/${max}</span>` : ''; })()}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
-          <td class="num">${o.pct != null ? o.pct + '%' : '-'}</td>
+          <td class="num">${prob ? `<b>${Math.round(prob[o.name] * 100)}%</b><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>` : o.pct != null ? o.pct + '%' : '-'}</td>
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
       h += '</table>';

@@ -204,7 +204,7 @@ a{color:var(--link,#93c5fd)}
   table.moves th,table.moves td{padding:3px 3px}
   table.moves .type{display:block;width:max-content;margin-bottom:1px;font-size:9px}
   table.moves .dmgbar{min-width:60px}
-  table.moves:not(.solve):not(.swtbl) th:nth-child(3),table.moves:not(.solve):not(.swtbl) td:nth-child(3),table.moves:not(.solve):not(.swtbl) th:nth-child(6),table.moves:not(.solve):not(.swtbl) td:nth-child(6){display:none}
+  table.moves:not(.solve):not(.swtbl):not(.oppmoves) th:nth-child(3),table.moves:not(.solve):not(.swtbl):not(.oppmoves) td:nth-child(3),table.moves:not(.solve):not(.swtbl) th:nth-child(6),table.moves:not(.solve):not(.swtbl) td:nth-child(6){display:none}
   table.moves td .small{display:block;font-size:10px}  /* 採用率の列はスマホでは省略 */
   .kv{grid-template-columns:62px minmax(0,1fr)}
   h1{font-size:28px}
