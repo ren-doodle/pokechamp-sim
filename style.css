@@ -387,3 +387,25 @@ h3.sec .small{margin-left:6px;font-weight:400}
   .matrix th,.matrix td{padding:3px 3px}
   .matrix .mx-v{font-size:13px}
 }
+/* ---- 2回目チェックの修正 */
+.chip .rk{min-width:28px;width:auto;white-space:nowrap}
+.kv{grid-template-columns:86px minmax(0,1fr)}
+.kv > label{word-break:keep-all}
+table.moves td:last-child{word-break:keep-all;overflow-wrap:normal}
+table.moves .num{white-space:nowrap}
+h3,.mx-why,.timeline button,.solve td,.solve th{word-break:keep-all}
+.mob-line{display:none}
+@media (max-width:700px){
+  .mob-line{display:block}
+  table.moves.oppmoves th:nth-child(3),table.moves.oppmoves td:nth-child(3){display:none}
+  .moves td:nth-child(2){min-width:0;max-width:110px}
+  table.calcres th:nth-child(2),table.calcres td:nth-child(2){display:none}
+  .kv{grid-template-columns:78px minmax(0,1fr)}
+  footer{word-break:keep-all}
+}
+@media (max-width:700px){
+  .moves td:nth-child(4){min-width:0}
+  .moves td:nth-child(4) .nw{white-space:normal}
+  .moves td:first-child{white-space:nowrap;padding-right:1px}
+  .matrix .mx-sum{white-space:nowrap}
+}

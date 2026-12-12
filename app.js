@@ -31,7 +31,8 @@ async function init() {
   const ruleId = localStorage.getItem('pcs:rule') || RULES.active;
   await loadRule(RULES.rules.includes(ruleId) ? ruleId : RULES.active);
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-  go('title');
+  window.addEventListener('popstate', () => { const h = location.hash.slice(1); go(VIEWS.includes(h) ? h : 'title', true); });
+  const h0 = location.hash.slice(1); go(VIEWS.includes(h0) ? h0 : 'title', true);
 }
 
 // ききかいひ・にげごし（シミュ側で処理する特性。アプデ一覧の「未反映」から外す）
@@ -52,7 +53,7 @@ async function loadRule(id) {
   AUTO.applied = [];
   for (const [mid, f] of Object.entries(AUTO.moves || {})) {
     const m = gen.moves.get(mid); if (!m) continue;
-    for (const k of ['basePower', 'type', 'category', 'priority']) if (k in f && m[k] !== f[k]) { AUTO.applied.push(`${jaMove(m.name)}：${k === 'basePower' ? '威力' : k === 'type' ? 'タイプ' : k === 'category' ? '分類' : '優先度'} ${m[k]}→${f[k]}`); m[k] = f[k]; }
+    for (const k of ['basePower', 'type', 'category', 'priority']) if (k in f && m[k] !== f[k]) { AUTO.applied.push(`${jaMove(m.name)}：${k === 'basePower' ? '威力' : k === 'type' ? 'タイプ' : k === 'category' ? '分類' : '優先度'} ${(v => k === 'type' ? jaType(v) : k === 'category' ? ({ Physical: '物理', Special: '特殊', Status: '変化' })[v] || v : v)(m[k])}→${(v => k === 'type' ? jaType(v) : k === 'category' ? ({ Physical: '物理', Special: '特殊', Status: '変化' })[v] || v : v)(f[k])}`); m[k] = f[k]; }
   }
   PATCH.abilityMods = { ...(PATCH.abilityMods || {}) };
   AUTO.unread = []; AUTO.simHandled = Object.keys(AUTO.abilities || {}).filter(a => SIM_HANDLED.has(a)).map(a => jaAbility(gen.abilities.get(a)?.name || a));
@@ -311,9 +312,13 @@ function patchNotesHTML() {
     `毎朝 Showdown のチャンピオンズ用データから自動取得（最終 ${AUTO.fetchedAt || '未取得'}）`]);
 }
 // ================================================================ 画面切り替え
-function go(v) {
+const VIEWS = ['title', 'team', 'setup', 'battle', 'calc'];
+function go(v, fromHistory = false) {
   if (v === 'play') v = getBattle() ? 'battle' : 'setup';
+  if (v === 'battle' && !getBattle()) v = 'setup';
   view = v;
+  // ブラウザの「戻る」（スマホのスワイプ）で前の画面に戻れるように、画面をURLの#に残す
+  if (!fromHistory && location.hash.slice(1) !== v) history[location.hash ? 'pushState' : 'replaceState'](null, '', '#' + v);
   const tab = v === 'setup' || v === 'battle' ? 'play' : v;
   document.querySelectorAll('#topbar nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   try { ({ title: renderTitle, team: renderTeam, setup: renderSetup, battle: renderBattle, calc: renderCalc })[v](); }
@@ -340,14 +345,14 @@ function renderTitle() {
     <div class="sub">シングル 6→3 ／ 相手の動きを想定してターンを進める“机上対戦”</div>
     <div class="menu">
       ${(() => {
-        const B = getBattle(); if (!B) return getTeam().some(Boolean) ? '<button class="primary" id="t-new">▶ シミュレーションを始める</button>' : '<button class="primary" id="t-team0">① まずマイパーティを作る</button>';
+        const B = getBattle(); if (!B) return getTeam().some(Boolean) ? '<button class="primary" id="t-new">▶ シミュレーションを始める</button>' : '<button class="primary" id="t-team0">まずマイパーティを作る</button>';
         const h = B.history[B.cur] || B.history[B.history.length - 1];
         const nm = side => h.sides[side].team.map(m => jaSpecies(m.set.species)).join('・');
         return `<button class="primary" id="t-battle">▶ 続きから<div class="small" style="font-weight:400;opacity:.85">${esc(nm('me'))} vs ${esc(nm('opp'))}／${esc(h.label)}${h.over ? '（決着済み）' : ''}</div></button>
       <button id="t-new">＋ 新しくシミュを始める</button>`;
       })()}
       <button id="t-setup">選出・相手の想定を決める</button>
-      <button id="t-team">マイパーティを編集</button>
+      ${getTeam().some(Boolean) ? '<button id="t-team">マイパーティを編集</button>' : ''}
     </div>
     <div class="panel small" style="text-align:left;max-width:560px">
       <div class="row"><b>ルール</b>
@@ -366,7 +371,7 @@ function renderTitle() {
     localStorage.removeItem(K('battle')); go('setup');
   };
   app.querySelector('#t-setup').onclick = () => go('setup');
-  app.querySelector('#t-team').onclick = () => go('team');
+  const tTeam = app.querySelector('#t-team'); if (tTeam) tTeam.onclick = () => go('team');
   app.querySelector('#t-rule').onchange = async e => { await loadRule(e.target.value); DMG_CACHE.clear(); go('title'); };
 }
 
@@ -379,7 +384,7 @@ function renderTeam() {
   const app = document.getElementById('app');
   app.innerHTML = `
     <div class="row" style="justify-content:space-between"><h2>マイパーティ（${team.filter(Boolean).length}/${RULE.teamSize}体）</h2>
-      ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
+      ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '能力ポイントの欄をダブルクリックすると 0 ⇔ 最大 が切り替わる', '「A特化」などは性格も変える／「A全振り」などは性格はそのままでポイントだけ振る', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
     ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物を持たせられるのは1体だけです：${[...new Set(dupItems)].map(it => `${jaItem(it)}（${team.filter(t => t?.item === it).map(t => jaSpecies(t.species)).join('・')}）`).join('、')}（このルールでは不可）</div><br>` : ''}
     ${BOX_PICK != null ? `<div class="boxpick-bar">ボックスの<b>${esc(jaSpecies(getBox()[BOX_PICK]?.species || ''))}</b>と入れ替えるパーティのポケモンを押してください <button type="button" id="box-cancel" class="small">やめる</button></div>` : ''}
     <div class="import-bar"><button type="button" id="t-import">📷 ゲームのスクショから登録</button><input type="file" id="t-import-file" accept="image/*" multiple hidden>
@@ -394,7 +399,7 @@ function renderTeam() {
 // ================================================================ ゲームのスクショから登録（文字認識）
 // 文字認識は Tesseract.js（無料のライブラリ）を、ボタンを押したときだけ jsDelivr から読み込む。画像はブラウザの中だけで処理し、どこにも送らない
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-let TESS_WORKER = null, IMPORT_DRAFT = null;
+let TESS_WORKER = null, IMPORT_DRAFT = null, IMPORT_RUN = 0;
 async function getTessWorker(onMsg) {
   if (!window.Tesseract) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = TESS_URL; sc.onload = res; sc.onerror = () => rej(new Error('文字認識の部品を読み込めませんでした（ネットにつながっているか確認してください）')); document.head.appendChild(sc); });
   if (!TESS_WORKER) { onMsg?.('文字認識の準備中（初回だけ日本語データを読み込むので少しかかります）…'); TESS_WORKER = await window.Tesseract.createWorker('jpn'); }
@@ -474,6 +479,9 @@ function ocrCards(segs, width) {
     const o = bestMatch(s.t, ['ability', 'item', 'move']); if (o && (o.score > m.score || (o.score === m.score && o.len >= m.len))) continue; // 技・特性・持ち物（ボーマンダナイト等）の方が合うなら名前ではない
     pre.push({ ...s, cand: m.names, name: s.t, sc: m.score });
   }
+  // 名前の列は最大2列（技の欄に紛れた「ポケモン名っぽい技」を拾わない）。名前の多い2列だけ残す
+  { const cl = []; for (const p of pre) { const k = cl.find(c => Math.abs(c.x - p.x0) < width * 0.12); if (k) k.n.push(p); else cl.push({ x: p.x0, n: [p] }); }
+    if (cl.length > 2) { const keep = new Set(cl.sort((a, b) => b.n.length - a.n.length || b.n.reduce((t, p) => t + p.sc, 0) - a.n.reduce((t, p) => t + p.sc, 0)).slice(0, 2).flatMap(c => c.n)); for (let i = pre.length - 1; i >= 0; i--) if (!keep.has(pre[i])) pre.splice(i, 1); } }
   // 自信が低い候補は、同じ高さの別の列にもポケモン名があるときだけ採用（ラベルの読み間違いを拾わない）
   for (const p of pre) if (p.sc >= 0.85 || pre.some(q => q !== p && Math.abs(q.y - p.y) < p.h && Math.abs(q.x0 - p.x0) > width * 0.2))
     if (!cards.some(c => Math.abs(c.x0 - p.x0) < width * 0.1 && Math.abs(c.y - p.y) < p.h * 3)) cards.push(p);
@@ -481,6 +489,9 @@ function ocrCards(segs, width) {
   const colX = [], rowY = [];
   for (const c of cards) { if (!colX.some(x => Math.abs(x - c.x0) < width * 0.12)) colX.push(c.x0); if (!rowY.some(y => Math.abs(y - c.y) < c.h * 3)) rowY.push(c.y); }
   colX.sort((a, b) => a - b); rowY.sort((a, b) => a - b);
+  // 段の間隔：まるごと読めなかった段（間隔が2倍あいている所）にも段を足す
+  const diffs = rowY.slice(1).map((y, i) => y - rowY[i]), pitch = diffs.length ? Math.min(...diffs) : Infinity;
+  if (diffs.length) for (let i = rowY.length - 1; i > 0; i--) { const d = rowY[i] - rowY[i - 1], n = Math.round(d / pitch); for (let k = n - 1; k >= 1; k--) if (Math.abs(d / n - pitch) < pitch * 0.25) rowY.splice(i, 0, rowY[i - 1] + pitch * k); }
   const hMed = cards.length ? cards.map(c => c.h).sort((a, b) => a - b)[cards.length >> 1] : 20;
   if (cards.length >= 3) rowY.forEach((y, r) => colX.forEach((x, c) => { if (!cards.some(k => Math.abs(k.x0 - x) < width * 0.12 && Math.abs(k.y - y) < k.h * 3)) cards.push({ x0: x, x1: x, y, h: hMed, cand: [], name: '' }); }));
   for (const c of cards) c.grid = rowY.findIndex(y => Math.abs(y - c.y) < c.h * 3) * colX.length + colX.findIndex(x => Math.abs(x - c.x0) < width * 0.12);
@@ -488,18 +499,18 @@ function ocrCards(segs, width) {
   const colGap = cards.length > 1 ? Math.max(...cards.map(c => c.x0)) - Math.min(...cards.map(c => c.x0)) : 0;
   const gap = colGap > width * 0.2 ? colGap : width * 0.4;
   cards.sort((a, b) => (Math.abs(a.y - b.y) < a.h ? a.x0 - b.x0 : a.y - b.y));
-  return { cards, gap, cols: xs.length };
+  return { cards, gap, cols: xs.length, pitch };
 }
-function cardOf(cards, s, gap) {
+function cardOf(cards, s, gap, pitch = Infinity) {
   let best = null;
-  for (const c of cards) { if (c.x0 > s.x0 + gap * 0.05 || c.y > s.y + c.h * 0.8 || s.x0 - c.x0 > gap * 0.95) continue; if (!best || c.y > best.y + 1 || (Math.abs(c.y - best.y) <= 1 && c.x0 > best.x0)) best = c; }
+  for (const c of cards) { if (c.x0 > s.x0 + gap * 0.12 || s.y - c.y > pitch * 0.95 || c.y > s.y + c.h * 0.8 || s.x0 - c.x0 > gap * 0.95) continue; if (!best || c.y > best.y + 1 || (Math.abs(c.y - best.y) <= 1 && c.x0 > best.x0)) best = c; }
   return best;
 }
 function parseAbilityShot(words, width) {
-  const segs = ocrSegments(words), { cards, gap } = ocrCards(segs, width);
+  const segs = ocrSegments(words), { cards, gap, pitch } = ocrCards(segs, width);
   for (const c of cards) { c.moves = []; c.left = []; }
   for (const s of segs) {
-    const c = cardOf(cards, s, gap); if (!c) continue;
+    const c = cardOf(cards, s, gap, pitch); if (!c) continue;
     const rel = s.x0 - c.x0;
     if (rel > gap * 0.33) { c.raw = c.raw || []; c.raw.push(s); }
     else if (s.y > c.y + c.h * 0.5) {
@@ -515,7 +526,7 @@ function parseAbilityShot(words, width) {
   return cards.map(c => {
     c.left.sort((a, b) => a.y - b.y);
     const ab = c.left.find(m => m.kind === 'ability'), it = c.left.find(m => m.kind === 'item' && (!ab || m.y > ab.y));
-    return { name: c.name, cand: c.cand, grid: c.grid, ability: ab?.names || [], item: it?.names[0] || '', moves: c.moves.sort((a, b) => a.y - b.y).map(m => m.name) };
+    return { name: c.name, cand: c.cand, grid: c.grid, sc: c.sc || 0, ability: ab?.names || [], item: it?.names[0] || '', moves: c.moves.sort((a, b) => a.y - b.y).map(m => m.name) };
   });
 }
 // ステータス画面：数字の列（実数値・能力ポイント×2）を位置で拾う
@@ -534,7 +545,7 @@ function parseStatusShot(words, symbols, width) {
     const rowCount = col => new Set(col.ds.map(d => rowsY.findIndex(y => Math.abs(y - d.yc) < H * 0.9))).size;
     const keep = cols.filter(cl => rowCount(cl) >= 2).sort((a, b) => rowCount(b) - rowCount(a)).slice(0, 4).sort((a, b) => a.ds[0].x - b.ds[0].x);
     const rows = rowsY.filter(y => keep.some(cl => cl.ds.some(d => Math.abs(d.yc - y) < H * 0.9))).slice(0, 3).map(y => keep.map(cl => { const t = cl.ds.filter(d => Math.abs(d.yc - y) < H * 0.9).sort((a, b) => a.x - b.x).map(d => d.t).join(''); return t ? +t : null; }));
-    return { name: c.name, cand: c.cand, grid: c.grid, rows, colsOk: keep.length === 4 };
+    return { name: c.name, cand: c.cand, grid: c.grid, sc: c.sc || 0, rows, colsOk: keep.length === 4 };
   });
 }
 // 実数値から能力ポイントと性格を逆算（読み取った能力ポイントは答え合わせに使う）
@@ -563,13 +574,18 @@ async function readScreenshots(files, onMsg) {
   const ab = [], st = [], errs = [];
   for (const [i, f] of [...files].entries()) {
     try {
-      onMsg?.(`${i + 1}/${files.length}枚目を読み取り中…`);
+      onMsg?.(`${i + 1}/${files.length}枚目を読み取り中…（大きい画像は1分ほどかかることがあります）`);
       const c = await ocrCanvas(f);
+      if (c.height > c.width * 1.15) { errs.push(`${f.name}：縦長の画像です。ゲーム画面をそのまま（横向きで）撮ったスクショを選んでください`); continue; }
       const { data } = await w.recognize(c);
+      if ((data.confidence ?? 100) < 35) { errs.push(`${f.name}：文字がほとんど読めませんでした。ゲームの「能力」か「ステータス」の画面のスクショか確認してください`); continue; }
       const digits = (data.symbols || []).filter(s => /^[0-9]$/.test(s.text)).length;
       const statusLike = digits >= 40 && /すばやさ|ほうぎょ|こうげき|HP/i.test(data.text.replace(/\s/g, ''));
       const res = statusLike ? parseStatusShot(data.words, data.symbols || [], c.width) : parseAbilityShot(data.words, c.width);
       if (!res.length) { errs.push(`${f.name}：ポケモンの名前が読み取れませんでした（ゲームの「能力」か「ステータス」の画面か確認してください）`); continue; }
+      // ゲーム画面らしさ：名前・特性か持ち物・技2つ以上がそろったカードが、名前の読めたカードの半分以上
+      if (!statusLike) { const named = res.filter(r => r.cand.length).length, strong = res.filter(r => r.cand.length && r.moves.length >= 2 && (r.ability.length || r.item)).length;
+        if (!strong || strong * 2 < named) { errs.push(`${f.name}：ゲームの「能力」画面ではないようです（ポケモン名・特性・技がそろって読めませんでした）`); continue; } }
       (statusLike ? st : ab).push(...res);
     } catch (e) { errs.push(e.message); }
   }
@@ -577,6 +593,7 @@ async function readScreenshots(files, onMsg) {
 }
 // 2枚の結果をポケモン名で合わせ、フォルム（ヒスイ等）は実数値が合うものを選ぶ
 function buildDraft({ ab, st, errs }) {
+  const hadAb = ab.length > 0, hadSt = st.length > 0;
   // 名前が読めなかったカードは、もう1枚の同じマスのカード → メガストーン（ボーマンダナイト等）の順で名前を補う
   for (const r of ab) if (!r.cand.length) { const o = st.find(x => x.grid === r.grid && x.cand.length); const mega = r.item && C.MEGA_STONES[r.item] ? Object.keys(C.MEGA_STONES[r.item]) : []; r.cand = o ? o.cand : mega; }
   for (const r of st) if (!r.cand.length) { const o = ab.find(x => x.grid === r.grid && x.cand.length); if (o) r.cand = o.cand; }
@@ -587,8 +604,14 @@ function buildDraft({ ab, st, errs }) {
   for (const r of [...ab, ...st]) { const k = key(r); if (!byKey.has(k)) { byKey.set(k, { a: null, s: null }); order.push(k); } const e = byKey.get(k); if (ab.includes(r)) e.a = e.a || r; else e.s = e.s || r; }
   const warnTop = [...errs];
   if (unknown) warnTop.push(`名前が読み取れなかったポケモンが${unknown}か所あります（下の一覧にいなければ、登録したあとで手で足してください）`);
-  if (order.length > 6) warnTop.push(`ポケモンが${order.length}体見つかったので、最初の6体だけにしました`);
-  const list = order.slice(0, 6).map(k => {
+  // 7体以上：両方の画面で見つかった・名前がはっきり読めたものを優先（並び順は保つ）
+  let use = order;
+  if (order.length > 6) {
+    const conf = k => { const e = byKey.get(k); return (e.a && e.s ? 2 : 0) + Math.max(e.a?.sc || 0, e.s?.sc || 0); };
+    const keep = new Set([...order].sort((a, b) => conf(b) - conf(a)).slice(0, 6)); use = order.filter(k => keep.has(k));
+    warnTop.push(`ポケモンが${order.length}体見つかったので、はっきり読めた6体にしました（${order.filter(k => !keep.has(k)).map(k => jaSpecies((byKey.get(k).a || byKey.get(k).s).cand[0])).join('、')}を外しました）`);
+  }
+  const list = use.map(k => {
     const { a, s } = byKey.get(k), warn = [];
     const cands = (a || s).cand;
     let species = cands[0], spread = null;
@@ -599,15 +622,15 @@ function buildDraft({ ab, st, errs }) {
     if (a) {
       const abName = a.ability.find(n => legal.includes(n));
       if (abName) set.ability = abName; else if (legal.length === 1) set.ability = legal[0]; else warn.push('特性が読めなかったので、よく使われる特性にしました');
-      set.item = a.item || ''; if (!a.item) warn.push('持ち物が読めなかった（持っていないなら問題なし）');
+      set.item = a.item || ''; if (!a.item) warn.push('持ち物が読めなかったので「なし」にしました（持っているなら登録後に直してください）');
       set.moves = [...new Set(a.moves)].slice(0, 4); while (set.moves.length < 4) set.moves.push('');
-      if (set.moves.filter(Boolean).length < 4) warn.push(`技が${set.moves.filter(Boolean).length}つしか読めませんでした`);
-    } else warn.push('「能力」画面が無いので、特性・持ち物・技はよく使われる型を仮に入れました');
+      { const n = set.moves.filter(Boolean).length; if (n < 4) warn.push(n ? `技が${n}つしか読めませんでした` : '技が読めませんでした'); }
+    } else warn.push(hadAb ? '「能力」画面からこのポケモンを見つけられなかったので、特性・持ち物・技はよく使われる型を仮に入れました' : '「能力」画面が無いので、特性・持ち物・技はよく使われる型を仮に入れました');
     if (spread) {
       set.sp = spread.sp; set.nature = spread.nature;
       if (spread.bad) warn.push('実数値の一部が読めず、能力ポイントは読み取った数字をそのまま使いました');
       if (spread.total > RULE.statPoints.total) warn.push(`能力ポイントの合計が${spread.total}（上限${RULE.statPoints.total}）になったので確認してください`);
-    } else warn.push(s ? 'ステータスの数字が読み取れず、能力ポイントと性格はよく使われる型を仮に入れました' : '「ステータス」画面が無いので、能力ポイントと性格はよく使われる型を仮に入れました');
+    } else warn.push(s ? 'ステータスの数字が読み取れず、能力ポイントと性格はよく使われる型を仮に入れました' : hadSt ? '「ステータス」画面からこのポケモンを見つけられなかったので、能力ポイントと性格はよく使われる型を仮に入れました' : '「ステータス」画面が無いので、能力ポイントと性格はよく使われる型を仮に入れました');
     return { set: cleanSet(set), warn, on: true };
   }).filter(x => x.set);
   return { list, warnTop };
@@ -617,37 +640,47 @@ function importHTML() {
   if (D.busy) return `<div class="import-box"><div class="spinner-row">⏳ ${esc(D.busy)}</div></div>`;
   const spTxt = sp => STATS.map(k => `${({ hp: 'H', atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' })[k]}${sp[k]}`).join(' ');
   return `<div class="import-box">
-    <h3>スクショから読み取った内容（${D.list.length}体）</h3>
+    <h3>${D.list.length ? `スクショから読み取った内容（${D.list.length}体）` : '読み取れませんでした'}</h3>
     ${D.warnTop.map(w => `<div class="warnbox">⚠︎ ${esc(w)}</div>`).join('')}
     ${D.list.length ? `<div class="small muted">チェックを外したポケモンは登録しません。登録したあと、いつもの画面で細かく直せます</div>
     <div class="import-list">${D.list.map((x, i) => { const s = x.set; return `<label class="import-row ${x.warn.length ? 'warn' : ''}"><input type="checkbox" class="imp-on" data-i="${i}" ${x.on ? 'checked' : ''}>
       ${spriteHTML(s.species, 'small')}<div class="imp-main"><b>${esc(jaSpecies(s.species))}</b>
       <div class="small">${esc(jaAbility(s.ability))}／${esc(jaItem(s.item) || 'もちものなし')}／${esc(jaNature(s.nature))}／${spTxt(s.sp)}</div>
       <div class="small">${s.moves.filter(Boolean).map(m => esc(jaMove(m))).join('・') || '技なし'}</div>
-      ${x.warn.map(w => `<div class="small warn-text">⚠︎ ${esc(w)}</div>`).join('')}</div></label>`; }).join('')}</div>
+      ${x.warn.length === 1 ? `<div class="small warn-text">⚠︎ ${esc(x.warn[0])}</div>` : x.warn.length ? `<details class="small warn-text"><summary>⚠︎ 確認してほしい点が${x.warn.length}つ</summary><ul>${x.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}</div></label>`; }).join('')}</div>
     <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="primary" id="imp-ok">チェックしたポケモンをパーティに登録</button><button type="button" id="imp-cancel">やめる</button></div>
-    <div class="small muted">今のパーティのポケモンはボックスに移します（消えません）</div>`
+    <div class="small muted">パーティの空いている枠に入れます。枠が足りないときは、今のパーティのポケモンをボックスに移します（消えません）</div>`
     : `<div class="row" style="margin-top:6px"><button type="button" id="imp-cancel">閉じる</button></div>`}</div>`;
 }
 function bindImport(team) {
   const btn = document.getElementById('t-import'), inp = document.getElementById('t-import-file'); if (!btn) return;
-  btn.onclick = () => inp.click();
+  btn.disabled = !!IMPORT_DRAFT?.busy;
+  btn.onclick = () => { if (!IMPORT_DRAFT?.busy) inp.click(); };
   inp.onchange = async () => {
+    if (IMPORT_DRAFT?.busy) return;
+    const run = ++IMPORT_RUN;
     const files = [...inp.files]; inp.value = ''; if (!files.length) return;
     if (files.length > 4) { IMPORT_DRAFT = { list: [], warnTop: ['一度に読み取れるのは4枚までです（「能力」と「ステータス」の2枚を選んでください）'] }; renderTeam(); return; }
     const msg = t => { IMPORT_DRAFT = { busy: t }; const box = document.getElementById('import-out'); if (box) box.innerHTML = importHTML(); };
     btn.disabled = true;
-    try { msg('準備中…'); const r = await readScreenshots(files, msg); IMPORT_DRAFT = buildDraft(r); }
-    catch (e) { IMPORT_DRAFT = { list: [], warnTop: [e.message || String(e)] }; }
-    renderTeam();
+    let res;
+    try { msg('準備中…'); const r = await readScreenshots(files, msg); res = buildDraft(r); }
+    catch (e) { res = { list: [], warnTop: [e.message || String(e)] }; }
+    if (run !== IMPORT_RUN) return;
+    IMPORT_DRAFT = res; renderTeam();
   };
   const out = document.getElementById('import-out'); if (!out || !IMPORT_DRAFT || IMPORT_DRAFT.busy) return;
   out.querySelectorAll('.imp-on').forEach(c => c.onchange = () => { IMPORT_DRAFT.list[+c.dataset.i].on = c.checked; });
   const cancel = document.getElementById('imp-cancel'); if (cancel) cancel.onclick = () => { IMPORT_DRAFT = null; renderTeam(); };
   const ok = document.getElementById('imp-ok'); if (ok) ok.onclick = () => {
     const picked = IMPORT_DRAFT.list.filter(x => x.on).map(x => x.set); if (!picked.length) return;
-    const box = getBox(); for (const t of team) if (t) box.push(t);
-    const next = picked.slice(0, RULE.teamSize); while (next.length < RULE.teamSize) next.push(null);
+    // 空いている枠に入れる。足りなければ前から順に入れ替え、外れたポケモンはボックスへ（同じ型がもうあれば重ねない）
+    const same = (a, b) => a && b && JSON.stringify(a) === JSON.stringify(b);
+    const next = team.slice(0, RULE.teamSize); while (next.length < RULE.teamSize) next.push(null);
+    const add = picked.filter(p => !next.some(t => same(t, p))).slice(0, RULE.teamSize);
+    const slots = [...next.map((t, i) => t ? -1 : i).filter(i => i >= 0), ...next.map((t, i) => t ? i : -1).filter(i => i >= 0)];
+    const box = getBox();
+    add.forEach((p, k) => { const i = slots[k]; if (next[i]) { if (!box.some(b => same(b, next[i]))) box.push(next[i]); dropPickSlot(i); } next[i] = p; });
     save('box', box); save('team', next); IMPORT_DRAFT = null; renderTeam();
   };
 }
@@ -657,7 +690,7 @@ function getBox() { const b = load('box', []); return (Array.isArray(b) ? b : []
 function boxHTML(team) {
   const box = getBox();
   return `<h3 style="margin-top:18px">ボックス（${box.length}体）</h3>
-    <div class="small muted">パーティに入れていないポケモンの置き場所。「パーティへ」で入れ替え（パソコンはドラッグでも入れ替えできる）</div>
+    ${noteHTML('ボックスとは', ['パーティに入れていないポケモンの置き場所', '「パーティへ」でパーティと入れ替え', 'パソコンはドラッグでも入れ替えできる'])}
     <div class="boxgrid">${box.map((b, k) => `<div class="boxcard ${BOX_PICK === k ? 'on' : ''}" draggable="true" data-box="${k}">
       ${spriteHTML(b.species, 'small')}<div class="bx-main"><b>${esc(jaSpecies(b.species))}</b><div class="small muted">${esc(jaItem(b.item) || 'もちものなし')}・${b.moves.filter(Boolean).map(m => esc(jaMove(m))).join('／')}</div></div>
       <div class="bx-btns"><button type="button" class="small bx-in">パーティへ</button><button type="button" class="small danger bx-del">削除</button></div></div>`).join('') || '<div class="muted small box-empty">まだ空です。パーティのポケモンの「ボックスへ」を押すと、ここにしまえます</div>'}</div>`;
@@ -744,16 +777,16 @@ function teamCard(s, i) {
       <div class="grid" style="gap:4px">
         <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">定番の型</button>
         <button class="t-tobox small" type="button" title="パーティから外してボックスにしまう">ボックスへ</button>
-        <button class="t-clear small danger">外す</button></div>
+        <button class="t-clear small danger">削除</button></div>
     </div>
     <div class="kv">
       <label>特性</label><select class="t-ability">${speciesAbilities(s.species).map(a => `<option value="${esc(a)}" ${a === s.ability ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
       <label>持ち物</label><input class="t-item" value="${esc(s.item ? jaItem(s.item) : 'なし')}">
       <label>性格</label><select class="t-nature">${natures.map(n => `<option value="${n}" ${n === s.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
     </div>
-    <label>能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}、1つ最大${RULE.statPoints.perStat}）</label>
+    <label>能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}、1つ最大${RULE.statPoints.perStat}）${stM ? '<span class="small muted">　灰色の数字＝メガシンカ後</span>' : ''}</label>
     <div class="sptable">
-      ${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="t-sp" data-k="${k}" value="${s.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}${stM ? `<div class="muted small">メガ ${stM[k]}</div>` : ''}</div></div>`).join('')}
+      ${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="t-sp" data-k="${k}" value="${s.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}${stM ? `<div class="muted small" title="メガシンカ後">${stM[k]}</div>` : ''}</div></div>`).join('')}
     </div>
     ${presetHTML()}
     <label>技</label>
@@ -846,7 +879,7 @@ function calcMoveList(c) {
     const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit'].includes(toID(n))) continue;
     const r = calcOne(c, n); if (r && r.max > (best?.v ?? shown)) best = { n, v: r.max };
   }
-  if (best) add(best.n, 'データ外で一番強い技');
+  if (best) add(best.n, 'データに無い最強技');
   return names;
 }
 function calcSideHTML(c, role) {
@@ -877,7 +910,7 @@ function calcSideHTML(c, role) {
     <label class="small muted">能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}）</label>
     <div class="sptable">${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="c-sp" data-k="${k}" value="${x.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}</div></div>`).join('')}</div>
     ${presetHTML()}
-    <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_S[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>
+    <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_JA[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>
   </div>`;
 }
 function renderCalc() {
@@ -942,7 +975,7 @@ function renderCalc() {
   }
   app.querySelectorAll('.c-f').forEach(el => el.onchange = () => { f[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; commit(); });
   app.querySelector('#c-swap').onclick = () => { [c.atk, c.def] = [c.def, c.atk]; c.extra = []; commit(); };
-  app.querySelector('#c-reset').onclick = () => { localStorage.removeItem(K('calc')); renderCalc(); };
+  app.querySelector('#c-reset').onclick = async () => { if (!(await ask('攻撃側・防御側の入力を両方とも最初の状態に戻しますか？', '戻す'))) return; localStorage.removeItem(K('calc')); renderCalc(); };
   const am = app.querySelector('#c-addmove'); am.dataset.allowEmpty = 1;
   attachCombo(am, () => moveOptionsFor(calcSpecies(c.atk)).filter(o => { const mv = gen.moves.get(toID(o.value)); return mv && mv.category !== 'Status'; }), n => { if (n && !c.extra.includes(n)) { c.extra.push(n); commit(); } });
   app.querySelectorAll('[data-rm]').forEach(a => a.onclick = e => { e.preventDefault(); c.extra = c.extra.filter(n => n !== a.dataset.rm); commit(); });
@@ -977,7 +1010,7 @@ function renderSetup() {
     <div class="panel">
       <h3>こちらの選出（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
       <div class="small muted">マイパーティから</div>
-      <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}<b class="pno">${setup.myPick.includes(i) ? ['①','②','③','④','⑤','⑥'][pickNo(i) - 1] : ''}</b> ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
+      <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}<b class="pno">${setup.myPick.includes(i) ? ['①','②','③','④','⑤','⑥'][pickNo(i) - 1] : ''}</b> ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<button type="button" class="small" onclick="document.querySelector(\'[data-go=team]\').click()">マイパーティを作る</button>'}</div>
       <details class="note freepick" ${qm || myFree.length ? 'open' : ''}><summary>ⓘ パーティ外のポケモンで試す</summary><div class="small muted" style="margin:6px 0">使用率の一覧から選ぶと、よく使われる型で入ります</div>
       <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? `検索結果 ${filteredMe.length}件${filteredMe.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
       <div class="chips" style="margin-top:8px">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}<b class="pno">${x ? ['①','②','③','④','⑤','⑥'][x.k] : ''}</b>${esc(jaSpecies(u.name))}</span>`; }).join('')}</div></details>
@@ -985,8 +1018,10 @@ function renderSetup() {
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h3>相手の選出の想定（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
         <button id="s-rand" type="button" title="${setup.opp.length && setup.opp.length < RULE.pickSize ? '選んだポケモンとよく一緒に使われ、弱点を補えるポケモンを入れます' : '使用率トップ30からランダムに選びます'}">🎲 ${setup.opp.length && setup.opp.length < RULE.pickSize ? '相性補完で残りを埋める' : setup.opp.length ? 'ランダムに選び直す' : 'ランダムに選ぶ'}</button></div>
+      <div class="small warn-text" id="s-full"></div>
+      <details class="opplist" ${setup.opp.length < RULE.pickSize || q ? 'open' : ''}><summary class="small muted">${setup.opp.length < RULE.pickSize || q ? 'ポケモン一覧' : `${RULE.pickSize}体選び済み（入れ替えるときは一覧を開く）`}</summary>
       <div class="row"><input id="s-q" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(q)}" style="flex:1"><span class="muted small">${q ? `検索結果 ${filtered.length}件${filtered.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
-      <div class="chips" style="margin-top:8px">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
+      <div class="chips" style="margin-top:8px">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}<b class="pno">${oppIds.includes(toID(u.name)) ? ['①','②','③','④','⑤','⑥'][oppIds.indexOf(toID(u.name))] : ''}</b>${esc(jaSpecies(u.name))}</span>`).join('')}</div></details>
     </div>
   </div>
   ${setup.myPick.length ? `<h3 class="sec me">こちらの${setup.myPick.length}体<span class="small muted">（並び順＝出す順）</span></h3>
@@ -1014,7 +1049,7 @@ function renderSetup() {
       <div class="mc-desc">1ターンずつ、こちらと相手の行動を選んで進めます。</div>
       <div class="mc-spacer"></div>
       <button class="primary mc-btn" id="s-start" ${ready ? '' : 'disabled'}>${ready ? `${vs} でシミュを始める` : 'まず両方のポケモンを選んでください'}</button>
-      ${getBattle() ? '<div class="mc-note">※進行中のシミュは上書きされます</div>' : ''}
+
     </div>
     <div class="modecard ai">
       <div class="mc-title">🧠 自動で決着まで（勝敗予測）</div>
@@ -1041,6 +1076,7 @@ function renderSetup() {
   app.querySelectorAll('.chip[data-n]').forEach(c => c.onclick = () => {
     const n = c.dataset.n; const k = setup.opp.findIndex(o => toID(o.species) === toID(n));
     if (k >= 0) setup.opp.splice(k, 1); else if (setup.opp.length < RULE.pickSize) setup.opp.push(oppDefaultSet(n));
+    else { c.animate?.([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], 200); const hint = app.querySelector('#s-full'); if (hint) hint.textContent = `相手は${RULE.pickSize}体まで。入れ替えるときは、選んだポケモンを押して外してから選んでください`; return; }
     save('setup', setup); renderSetup();
   });
   for (const [id, key] of [['s-q', 'q'], ['s-qm', 'qm']]) {
@@ -1168,8 +1204,8 @@ function pick4CloseHTML(p, u) {
   const pct = n => u.moves.find(m => m.name === n)?.pct ?? 0;
   const picked = p.filter(Boolean), low = picked.length === 4 ? picked.reduce((a, n) => (pct(n) < pct(a) ? n : a), picked[0]) : null;
   const m4 = u.moves[3]?.pct ?? 0;
-  return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順）${low ? '・押すと、選んだ中で一番採用率の低い技と入れ替え' : '・押すと空いている欄に入る'}</div>
-    <div class="chips">${rest.map(m => { const near = m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">採用率が近い</span>' : ''}</button>`; }).join('')}</div></div>`;
+  return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順・押すと入れ替え）</div>
+    <div class="chips">${rest.map(m => { const near = p.filter(Boolean).length === 4 && m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">採用率が近い</span>' : ''}</button>`; }).join('')}</div></div>`;
 }
 function pick4HTML(o, u) {
   const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
@@ -1177,7 +1213,7 @@ function pick4HTML(o, u) {
   return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
     <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
     ${[0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
-    ${noteHTML('技の選び方', ['「採用率が近い」＝4番目に多い技と採用率の差が10ポイント以内。どちらを持っている型もほぼ同じくらいいるので、入れ替えて勝率を比べるのがおすすめ', 'パソコンでは、下の技を上の欄にドラッグして入れ替えもできる'])}</div>`;
+    ${noteHTML('技の選び方', ['「採用率が近い」＝4番目に多い技と採用率の差が10ポイント以内。どちらを持っている型もほぼ同じくらいいるので、入れ替えて勝率を比べるのがおすすめ', '下の「ほかの技」を押すと、選んだ中で一番採用率の低い技と入れ替わる（空いている欄があればそこに入る）', 'パソコンでは、下の技を上の欄にドラッグして入れ替えもできる'])}</div>`;
 }
 function bindOppCard(setup, i, mine = false) {
   const root = document.querySelector(`[data-${mine ? 'mi' : 'oi'}="${i}"]`); const o = mine ? setup.myPick[i] : setup.opp[i];
@@ -1218,13 +1254,16 @@ function matrixHTML(team, setup) {
   const st = newState(mine, setup.opp.map(oppAsSet));
   const LBL = { good: '有利', even: '五分', bad: '不利' };
   const hits = x => x === Infinity ? '倒せない' : `${x}発`;
-  const picked = new Set(setup.myPick.map(p => typeof p === 'object' ? p.species : team[p]?.species).filter(Boolean));
-  const rows = st.sides.me.team.map(me => { const ds = st.sides.opp.team.map(op => duel(st, me, op)); return { me, ds, wins: ds.filter(d => d.v === 'good').length, loses: ds.filter(d => d.v === 'bad').length }; });
+  const teamL = team.filter(Boolean), pickedIdx = new Set();
+  setup.myPick.forEach(p => { if (typeof p === 'object') pickedIdx.add(teamL.length + setup.myPick.filter(q => typeof q === 'object').indexOf(p)); else if (team[p]) pickedIdx.add(teamL.indexOf(team[p])); });
+  const dupName = new Set(mine.map(m => m.species).filter((x, i, a) => a.indexOf(x) !== i));
+  const rowName = i => esc(jaSpecies(mine[i].species)) + (dupName.has(mine[i].species) ? (i < teamL.length ? '（パーティ）' : '（一覧から）') : '');
+  const rows = st.sides.me.team.map((me, idx) => { const ds = st.sides.opp.team.map(op => duel(st, me, op)); return { me, idx, ds, wins: ds.filter(d => d.v === 'good').length, loses: ds.filter(d => d.v === 'bad').length }; });
   const rank = [...rows].sort((a, b) => b.wins - a.wins || a.loses - b.loses).filter(r => r.wins > 0).slice(0, 3);
-  let h = `<div class="mx-sumline">${rank.length ? `有利な相手が多い順：${rank.map(r => `<b>${esc(jaSpecies(r.me.set.species))}</b>（${r.wins}/${r.ds.length}）`).join('、')}` : 'タイマンで有利な組み合わせはありません（交代や積み技で崩す必要あり）'}</div>
+  let h = `<div class="mx-sumline">${rank.length ? `有利な相手が多い順：${rank.map(r => `<b>${rowName(r.idx)}</b>（${r.wins}/${r.ds.length}）`).join('、')}` : 'タイマンで有利な組み合わせはありません（交代や積み技で崩す必要あり）'}</div>
   <div class="mx-wrap"><table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br><span class="nw">${esc(jaSpecies(o.species))}</span></th>`).join('')}<th class="nw">有利数</th></tr>`;
-  rows.forEach(({ me, ds, wins }) => {
-    h += `<tr class="${picked.has(me.set.species) ? 'picked' : ''}"><th style="text-align:left">${spriteHTML(me.set.species, 'small')} <span class="nw">${esc(jaSpecies(me.set.species))}</span>${picked.has(me.set.species) ? '<span class="pill">選出中</span>' : ''}</th>`;
+  rows.forEach(({ me, idx, ds, wins }) => {
+    h += `<tr class="${pickedIdx.has(idx) ? 'picked' : ''}"><th style="text-align:left">${spriteHTML(me.set.species, 'small')} <span class="nw">${rowName(idx)}</span>${pickedIdx.has(idx) ? '<span class="pill">選出中</span>' : ''}</th>`;
     ds.forEach(d => {
       h += `<td class="${d.v}"><div class="mx-v">${LBL[d.v]}</div>
         <div class="mx-why"><span class="nw">${d.n === Infinity ? 'こちら倒せない' : `こちら${d.n}発`}</span>・<span class="nw">${d.m === Infinity ? '相手倒せない' : `相手${d.m}発`}</span>${d.n !== Infinity && d.m !== Infinity ? `<br><span class="nw">${d.first === 'me' ? 'こちらが先' : d.first === 'opp' ? '相手が先' : '同速'}</span>` : ''}</div>
@@ -1412,8 +1451,8 @@ async function solveGame(s0, depth, onProgress, mode = 'eq', isCancelled = null)
 // 倒れたときの交代先は、こちらの一番強い技を一番軽く受けられる控え。こちらはそれを知ったうえで最善手を探す。
 let OPP_MODE = localStorage.getItem('pcs:oppMode') || 'eq';
 const oppModeSelect = () => `<select class="opp-mode" title="相手の動き" onchange="localStorage.setItem('pcs:oppMode', this.value)">
-  <option value="eq" ${OPP_MODE === 'eq' ? 'selected' : ''}>読み合いで最善を返してくる（強い相手）</option>
-  <option value="greedy" ${OPP_MODE === 'greedy' ? 'selected' : ''}>一番打ちそうな技を決め打ち</option></select>`;
+  <option value="eq" ${OPP_MODE === 'eq' ? 'selected' : ''}>読み合い（強い相手）</option>
+  <option value="greedy" ${OPP_MODE === 'greedy' ? 'selected' : ''}>一番打ちそうな技に決め打ち</option></select>`;
 let GREEDY_CACHE = new Map();
 function oppGreedyAct(s) {
   if (s.over) return { type: 'none' };
@@ -1492,7 +1531,9 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
   return R;
 }
 // 補足説明は畳んでおき、見たい人だけ開く
-const noteHTML = (title, items) => `<details class="note"><summary>ⓘ ${esc(title)}</summary><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
+const NOTE_OPEN = new Set();
+document.addEventListener('toggle', e => { const d = e.target; if (d.tagName === 'DETAILS' && d.dataset.note) (d.open ? NOTE_OPEN.add(d.dataset.note) : NOTE_OPEN.delete(d.dataset.note)); }, true);
+const noteHTML = (title, items) => `<details class="note" data-note="${esc(title)}" ${NOTE_OPEN.has(title) ? 'open' : ''}><summary>ⓘ ${esc(title)}</summary><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
 // 運が絡む要素の扱い（シミュも勝敗予測も同じ。サイコロは振らず、毎回同じ結果になる）
 const RANDOM_NOTES = [
   '運が絡む要素はサイコロを振らず、毎回同じ結果になるように決め打ちしています（勝敗予測の「勝率」だけは、サイコロを振って200戦回して計算）',
@@ -1546,7 +1587,7 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
   const pct = k => R.n ? Math.round(R[k] / R.n * 100) : 0;
   const p = R.n ? R.me / R.n : 0, err = R.n ? Math.round(1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0025) / R.n) * 100) : 0;
   const lost = R.opp, causes = Object.entries(R.luckLost).sort((a, b) => b[1] - a[1]).filter(([, v]) => lost && v / lost >= 0.05);
-  return `<div class="wr-head"><span class="wr-label">${title ? esc(title) + '：' : ''}勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : ''}）</span>
+  return `<div class="wr-head"><span class="wr-label">${title ? esc(title) + '：' : ''}勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : R.stopped ? `・途中で停止（${R.n}/${WR_GAMES}戦）` : ''}）</span>
       ${running ? `<button type="button" class="wr-stop">ここで止める</button>` : ''}</div>
     <div class="wr-big">こちら <b>${pct('me')}%</b><span class="wr-err">誤差 ±${err}%くらい</span></div>
     <div class="wr-bar"><span class="me" style="width:${pct('me')}%"></span><span class="draw" style="width:${pct('draw') + pct('none')}%"></span><span class="opp" style="width:${pct('opp')}%"></span></div>
@@ -1586,7 +1627,7 @@ async function runWinRate(box, s0, mode = 'eq', title = '') {
   draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {}, luck: {} }, true);
   try {
     const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected, mode);
-    if (box.isConnected) draw(R, false);
+    if (box.isConnected) draw({ ...R, stopped: stopped && R.n < WR_GAMES }, false);
   } catch (e) { console.error(e); box.innerHTML = `<div class="muted">勝率を計算できませんでした：${esc(e.message)}</div>`; }
   return { stopped };
 }
@@ -2404,7 +2445,7 @@ function moveOptions(s, side, override = null) {
     else if (!info.status) {
       const frac = def.hp ? info.value / def.hp : 0;
       score = Math.min(frac, 1) * 100;
-      why = frac >= 1 ? '倒せる' : `${Math.round(info.value / def.maxHP * 100)}%`;
+      why = frac >= 1 ? '倒せる' : '';
       if (frac >= 1) {
         const koProb = info.rolls.filter(r => r >= def.hp).length / info.rolls.length; // 乱数込みで倒せる確率
         score = 100 + 20 * koProb + (priorityOf(s, side, atk, n) > 0 && !iAmFaster ? 15 : 0);
@@ -2433,7 +2474,7 @@ function moveOptions(s, side, override = null) {
       else if (id === 'substitute') { score = !atk.sub && threat < 0.25 ? 45 : 5; why = 'みがわり'; }
       else if (id === 'taunt' && def.taunt > 0) { score = 0; why = 'ちょうはつ済み'; }
       else if (id === 'taunt') { score = def.set.moves.some(n => { try { return new C.Move(gen, n).category === 'Status'; } catch { return false; } }) ? 35 : 10; why = '変化技封じ'; }
-      else if (id === 'encore') { let st = false; try { st = !!def.lastMove && new C.Move(gen, def.lastMove).category === 'Status'; } catch { } score = st ? 60 : 5; why = st ? '変化技を縛る' : '縛る価値なし'; }
+      else if (id === 'encore') { let st = false; try { st = !!def.lastMove && new C.Move(gen, def.lastMove).category === 'Status'; } catch { } score = st ? 60 : 5; why = st ? '変化技を縛る' : '縛り不要'; }
       else if (id === 'leechseed') { score = !def.seeded && !curTypes(def).includes('Grass') ? 40 : 0; why = '削り＋回復'; }
       else if (id === 'destinybond') { score = threat >= 1 && iAmFaster ? 65 : 5; why = '倒される前に道連れ'; }
       else if (id === 'painsplit') { score = atk.hp / atk.maxHP < def.hp / def.maxHP - 0.2 ? 55 : 5; why = 'HP分け'; }
@@ -2468,7 +2509,7 @@ function displayMoves(s, side) {
       const mv = gen.moves.get(toID(n)); if (!mv || mv.category === 'Status' || !mv.basePower || ['explosion', 'selfdestruct', 'mistyexplosion', 'finalgambit', 'struggle'].includes(toID(n))) continue;
       const r = damageInfo(s, side, atk, def, n); if (r && !r.status && r.value > (best?.v ?? shown)) best = { n, v: r.value };
     }
-    if (best) { names.push(best.n); tags[best.n] = 'データ外で一番強い技'; }
+    if (best) { names.push(best.n); tags[best.n] = 'データに無い最強技'; }
   }
 
   if (!names.length) names = ['Struggle'];
@@ -2497,7 +2538,7 @@ function renderBattle() {
   const plan = B.plan[B.cur] || (B.plan[B.cur] = defaultPlan(s));
   const me = active(s, 'me'), op = active(s, 'opp');
 
-  const tl = B.history.map((h, i) => `<button data-t="${i}" class="${i === B.cur ? 'cur' : i > B.cur ? 'future' : ''}">${esc(h.label)}${h.over ? ' 🏁' : ''}</button>`).join('');
+  const tl = B.history.map((h, i) => `<button data-t="${i}" class="${i === B.cur ? 'cur' : i > B.cur ? 'future' : ''}">${esc(/^\d+ターン目$/.test(h.label) ? h.label + 'のあと' : h.label)}${h.over ? ' 🏁' : ''}</button>`).join('');
   const sp = { me: speedOf(s, 'me', me), opp: speedOf(s, 'opp', op) };
   let firstTxt = '';
   if (!s.pending && !s.over) {
@@ -2513,7 +2554,7 @@ function renderBattle() {
   app.innerHTML = `
   <div class="row" style="justify-content:space-between">
     <div class="modes">計算モード：<button data-m="median" class="${mode === 'median' ? 'on' : ''}">中央値モード</button><button data-m="worst" class="${mode === 'worst' ? 'on' : ''}">不運モード</button></div>
-    <span><button id="b-setup2" type="button">選出・相手の想定を見る</button> <button id="b-end" type="button">■ このシミュを終了して新しく</button></span>
+    <span><button class="mobonly" type="button" onclick="document.getElementById('b-actions')?.scrollIntoView({behavior:'smooth'})">行動を選ぶ↓</button> <button id="b-setup2" type="button">選出・相手の想定を見る</button> ${s.over ? '' : '<button id="b-end" type="button">■ このシミュを終了</button>'}</span>
   </div>
   ${noteHTML('計算モードと運の扱い', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', ...RANDOM_NOTES])}
   <div class="timeline">${tl}</div>
@@ -2609,7 +2650,7 @@ const STJ_ALL = { '': 'なし', brn: 'やけど', par: 'まひ', psn: 'どく', 
 function editorHTML(s) {
   const sel = (key, opts, cur) => `<select data-e="${key}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const chk = (key, on, label) => `<label class="ck"><input type="checkbox" data-e="${key}" ${on ? 'checked' : ''}>${esc(label)}</label>`;
-  const turns = { 1: '残1', 2: '残2', 3: '残3', 4: '残4', 5: '残5', 6: '残6', 7: '残7', 8: '残8' };
+  const turns = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map(n => [n, `あと${n}ターン`]));
   const ranks = {}; for (let v = 6; v >= -6; v--) ranks[v] = v > 0 ? `+${v}` : v === 0 ? '±0' : String(v);
   const f = s.field;
   const sideBlock = side => {
@@ -2618,11 +2659,11 @@ function editorHTML(s) {
     return `<div class="ed-side ${side}">
       <div class="ed-h">${side === 'me' ? 'こちら' : '相手'}：${esc(jaSpecies(curSpecies(m)))}</div>
       ${fainted ? '<div class="muted small">ひんし中（交代後に変更できます）</div>' : `
-      <div class="ed-ranks">${['atk', 'def', 'spa', 'spd', 'spe'].map(k => `<label>${STAT_S[k]}${sel(`${side}.boost.${k}`, ranks, m.boosts[k])}</label>`).join('')}</div>
+      <div class="ed-ranks">${['atk', 'def', 'spa', 'spd', 'spe'].map(k => `<label>${STAT_JA[k]}${sel(`${side}.boost.${k}`, ranks, m.boosts[k])}</label>`).join('')}</div>
       <div class="ed-row"><label>HP <input type="number" data-e="${side}.hp" min="1" max="${m.maxHP}" value="${m.hp}" style="width:64px">/${m.maxHP}</label>
         <label>状態 ${sel(`${side}.status`, STJ_ALL, m.status)}</label>
         ${m.set.item && !C.MEGA_STONES?.[m.set.item] ? chk(`${side}.itemGone`, m.itemGone, '持ち物消費済') : ''}</div>`}
-      <div class="ed-row">${chk(`${side}.sr`, d.sr, 'ステルスロック')}<label>まきびし ${sel(`${side}.spikes`, { 0: 'なし', 1: '1層', 2: '2層', 3: '3層' }, d.spikes)}</label></div>
+      <div class="ed-row">${chk(`${side}.sr`, d.sr, 'ステルスロック')}<label>まきびし ${sel(`${side}.spikes`, { 0: 'なし', 1: '1層', 2: '2層', 3: '3層' }, d.spikes)}</label><label>どくびし ${sel(`${side}.tspikes`, { 0: 'なし', 1: '1層', 2: '2層' }, d.tspikes || 0)}</label></div>
       <div class="ed-row">${chk(`${side}.reflect`, d.reflect > 0, 'リフレクター')}${chk(`${side}.lightscreen`, d.lightscreen > 0, 'ひかりのかべ')}${chk(`${side}.auroraveil`, d.auroraveil > 0, 'オーロラベール')}${chk(`${side}.tailwind`, d.tailwind > 0, 'おいかぜ')}</div>
     </div>`;
   };
@@ -2655,17 +2696,18 @@ function applyEdit(s, key, val) {
   if (k === 'itemGone') { m.itemGone = !!val; return note(`${who}の持ち物${val ? '消費済' : 'あり'}`); }
   if (k === 'sr') { d.sr = !!val; return note(`${who}の場のステルスロック${val ? 'あり' : 'なし'}`); }
   if (k === 'spikes') { d.spikes = +val; return note(`${who}の場のまきびし→${val}層`); }
+  if (k === 'tspikes') { d.tspikes = +val; return note(`${who}の場のどくびし→${val}層`); }
   if (['reflect', 'lightscreen', 'auroraveil'].includes(k)) { d[k] = val ? 5 : 0; return note(`${who}の${{ reflect: 'リフレクター', lightscreen: 'ひかりのかべ', auroraveil: 'オーロラベール' }[k]}${val ? 'あり' : 'なし'}`); }
   if (k === 'tailwind') { d.tailwind = val ? 4 : 0; return note(`${who}のおいかぜ${val ? 'あり' : 'なし'}`); }
 }
 function fieldText(s) {
   const f = [];
-  if (s.field.weather) f.push(`天気：${WEATHER_JA[s.field.weather]}（残${s.field.weatherT}）`);
-  if (s.field.terrain) f.push(`${TERRAIN_JA[s.field.terrain]}（残${s.field.terrainT}）`);
-  if (s.field.trickRoom) f.push(`トリックルーム（残${s.field.trickRoom}）`);
+  if (s.field.weather) f.push(`天気：${WEATHER_JA[s.field.weather]}（あと${s.field.weatherT}ターン）`);
+  if (s.field.terrain) f.push(`${TERRAIN_JA[s.field.terrain]}（あと${s.field.terrainT}ターン）`);
+  if (s.field.trickRoom) f.push(`トリックルーム（あと${s.field.trickRoom}ターン）`);
   for (const side of ['me', 'opp']) {
     const d = s.sides[side], x = [];
-    if (d.sr) x.push('ステルスロック'); if (d.spikes) x.push(`まきびし${d.spikes}`); if (d.reflect) x.push(`リフレクター${d.reflect}`); if (d.lightscreen) x.push(`ひかりのかべ${d.lightscreen}`); if (d.auroraveil) x.push(`オーロラベール${d.auroraveil}`); if (d.tailwind) x.push(`おいかぜ${d.tailwind}`);
+    if (d.sr) x.push('ステルスロック'); if (d.tspikes) x.push(`どくびし${d.tspikes}層`); if (d.spikes) x.push(`まきびし${d.spikes}`); if (d.reflect) x.push(`リフレクター${d.reflect}`); if (d.lightscreen) x.push(`ひかりのかべ${d.lightscreen}`); if (d.auroraveil) x.push(`オーロラベール${d.auroraveil}`); if (d.tailwind) x.push(`おいかぜ${d.tailwind}`);
     if (x.length) f.push(`${sideJa(side)}の場：${x.join('・')}`);
   }
   return f.length ? f.map(t => `<span class="pill">${esc(t)}</span>`).join('') : '<span class="muted">場の状態：なし</span>';
@@ -2751,8 +2793,8 @@ function actionsHTML(s0, plan) {
       const fixedOwn = mon.set.fixed ? opts.slice(0, Math.max(0, dm.splitAt)) : null;
       const prob = side === 'opp' ? useProb(fixedOwn || opts) : null;
       if (prob) { opts.forEach(o => { if (prob[o.name] == null) prob[o.name] = 0; }); const own = fixedOwn || opts; opts = [...[...own].sort((a, b) => prob[b.name] - prob[a.name]), ...opts.filter(o => !own.includes(o))]; }
-      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', 'メガシンカにチェックを入れると、そのターンの最初にメガシンカする。下の表もメガシンカ後の能力で計算', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうか（判断の点数）を掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
-        + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率（推定）' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
+      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', 'メガシンカにチェックを入れると、そのターンの最初にメガシンカする。下の表もメガシンカ後の能力で計算', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうかを掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」はダメージの振れ幅しだいで2回（運が悪いと3回）', 'ひとこと＝この技を選ぶ（選ばない）理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の一番強い技＝交代先が次に出せる一番強い技']))
+        + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率<div class="small muted">（推定）</div>' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num nw">確定数</th><th>ひとこと</th></tr>`;
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;
         const i = o.info;
@@ -2766,7 +2808,7 @@ function actionsHTML(s0, plan) {
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
-          <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${(() => { const used = s0.ppUsed?.[side]?.[s0.sides[side].active]?.[o.name] || 0, max = movePP(o.name); return used && max !== Infinity ? `<span class="pill ${used >= max ? 'ppout' : ''}">PP ${max - used}/${max}</span>` : ''; })()}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
+          <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${(() => { const used = s0.ppUsed?.[side]?.[s0.sides[side].active]?.[o.name] || 0, max = movePP(o.name); return used && max !== Infinity ? `<span class="pill ${used >= max ? 'ppout' : ''}">PP ${max - used}/${max}</span>` : ''; })()}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}${prob ? `<div class="mob-line small">打つ確率 ${prob[o.name] > 0 ? Math.round(prob[o.name] * 100) + '%' : '—'}</div>` : ''}</td>
           <td class="num">${prob ? (prob[o.name] > 0 ? `<b>${Math.round(prob[o.name] * 100)}%</b><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>` : `<span class="muted">—</span><div class="small muted">採用率 ${o.pct != null ? o.pct + '%' : '-'}</div>`) : o.pct != null ? o.pct + '%' : '-'}</td>
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
@@ -2808,7 +2850,7 @@ function actionsHTML(s0, plan) {
     }
     return h + '</div>';
   };
-  return `<div class="actions">${col('me')}${col('opp')}</div>`;
+  return `<div class="actions" id="b-actions">${col('me')}${col('opp')}</div>`;
 }
 
 init().catch(e => { document.getElementById('app').innerHTML = `<div class="warnbox">読み込みに失敗しました：${esc(e.message)}<br>起動用のファイル（起動.command）から開いてください。</div>`; console.error(e); });
