@@ -908,7 +908,7 @@ function solverActions(s, side) {
   const used = s.ppUsed?.[side]?.[sd.active] || {};
   const moves = mon.set.moves.filter(Boolean).slice(0, 4).filter(m => (used[m] || 0) < movePP(m));
   if (!moves.length) moves.push('Struggle');   // PP切れ：わるあがき
-  return [...moves.map(m => ({ type: 'move', move: m, mega })), ...bench];
+  return [...moves.flatMap(m => isPivotMove(m) && bench.length ? bench.map(b => ({ type: 'move', move: m, mega, pivotTo: b.to })) : [{ type: 'move', move: m, mega }]), ...bench];
 }
 const movePP = m => toID(m) === 'struggle' ? Infinity : (AUTO.pp?.[toID(m)] ?? 16);
 // 行動を1手進める（PPの消費も記録）
@@ -949,14 +949,14 @@ function solveNode(s, depth, memo) {
   memo.set(key, r);
   return r;
 }
-const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガシンカ＋' : ''}${jaMove(a.move)}` : a.type === 'switch' ? `${jaSpecies(curSpecies(s.sides[side].team[a.to]))}に交代` : '—';
+const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガシンカ＋' : ''}${jaMove(a.move)}${a.pivotTo != null ? `→${jaSpecies(curSpecies(s.sides[side].team[a.pivotTo]))}` : ''}` : a.type === 'switch' ? `${jaSpecies(curSpecies(s.sides[side].team[a.to]))}に交代` : '—';
 // 「誰が何をしたか」付きの表示（最善手読みの表用）
 function actWho(s, side, a) {
   const cur = active(s, side), nm = esc(jaSpecies(curSpecies(cur)));
   if (a.type === 'move') {
     const mv = gen.moves.get(toID(a.move)), kind = mv?.category === 'Status' ? '変化' : '攻撃';
     const who = a.mega && canMega(s, side) ? `${nm}<span class="pill">メガシンカ→${esc(jaSpecies(megaForm(cur.set)))}</span>` : `<b>${nm}</b>`;
-    return `<span class="muted">${kind}：</span>${who} の <b>${esc(jaMove(a.move))}</b>`;
+    return `<span class="muted">${kind}：</span>${who} の <b>${esc(jaMove(a.move))}</b>${a.pivotTo != null ? ` → <b>${esc(jaSpecies(curSpecies(s.sides[side].team[a.pivotTo])))}</b> に交代` : ''}`;
   }
   if (a.type === 'switch') {
     const to = esc(jaSpecies(curSpecies(s.sides[side].team[a.to])));
@@ -1599,6 +1599,12 @@ function order(s, acts) {
   return { movers, info };
 }
 
+// 交代技の交代先を指定していないとき：残りHPの割合が一番高い控え
+function pivotDefault(s, side, bench) {
+  const T = s.sides[side].team;
+  return bench.reduce((a, b) => (T[b].hp / T[b].maxHP > T[a].hp / T[a].maxHP ? b : a), bench[0]);
+}
+const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
 function resolve1(prev, acts) {
   const s = clone(prev); s.log = [];
   // PP消費の記録（チャンピオンズの規則。シミュ・最善手読みの両方で共通）
@@ -1630,11 +1636,21 @@ function resolve1(prev, acts) {
     const foeAct = acts[other(side)];
     flags.foeAttacking = i === 0 && foeAct.type === 'move' && new C.Move(gen, foeAct.move).category !== 'Status';
     runMove(s, side, acts[side].move, flags);
+    // とんぼがえり・すてゼリフ等：技の直後にその場で交代（後から動く相手の技は、出てきたポケモンが受ける）
+    if (flags.pivot[side]) {
+      delete flags.pivot[side];
+      const sd = s.sides[side], cur = active(s, side);
+      const bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
+      if (!cur.fainted && !cur.exiting && bench.length) {
+        const want = acts[side].pivotTo, to = bench.includes(want) ? want : pivotDefault(s, side, bench);
+        doSwitch(s, side, to); flags.pivoted = { ...(flags.pivoted || {}), [side]: true };
+      }
+    }
   });
   endOfTurn(s);
-  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move';
-  // とんぼがえり等：次の手順で交代先を選ぶ（近似：ターン終了後に交代）
-  const piv = Object.keys(flags.pivot).filter(x => !active(s, x).fainted && !active(s, x).exiting);
+  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side];
+  // （交代技はその場で処理済み。ここに残るのは控えがいない等で交代しなかったもの）
+  const piv = [];
   if (piv.length) { s.pivotNeed = {}; for (const x of piv) { s.pivotNeed[x] = true; s.log.push(`（${sideJa(x)}は交代技：次の手順で交代先を選択。※本来は技の直後に交代）`); } }
   settle(s);
   return s;
@@ -1804,6 +1820,7 @@ function renderBattle() {
     plan[side] = { ...plan[side], type: kind, [kind === 'move' ? 'move' : 'to']: kind === 'move' ? val : +val };
     save('battle', B); renderBattle();
   });
+  app.querySelectorAll('[data-pivot]').forEach(sel => sel.onchange = () => { plan[sel.dataset.pivot].pivotTo = +sel.value; save('battle', B); renderBattle(); });
   app.querySelectorAll('[data-mega]').forEach(cb => cb.onchange = () => { plan[cb.dataset.mega].mega = cb.checked; save('battle', B); renderBattle(); });
   const ed = app.querySelector('#ed');
   if (ed) {
@@ -2015,7 +2032,14 @@ function actionsHTML(s0, plan) {
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
       h += '</table>';
-
+      if (p.type === 'move' && isPivotMove(p.move)) {
+        const sd = s.sides[side], bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
+        if (bench.length) {
+          const cur = bench.includes(p.pivotTo) ? p.pivotTo : pivotDefault(s, side, bench);
+          h += `<div class="pivotsel"><b>${esc(jaMove(p.move))}のあとの交代先</b><select data-pivot="${side}">${bench.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(jaSpecies(curSpecies(sd.team[k])))}（HP${Math.round(sd.team[k].hp / sd.team[k].maxHP * 100)}%）</option>`).join('')}</select>
+            <span class="small muted">技を出した直後にその場で交代し、このターンに後から動く相手の技は交代先が受けます</span></div>`;
+        }
+      }
     }
     // 交代
     const foeAct = plan[other(side)];
