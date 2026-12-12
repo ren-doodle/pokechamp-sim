@@ -2022,4 +2022,6 @@ function actionsHTML(s0, plan) {
 init().catch(e => { document.getElementById('app').innerHTML = `<div class="warnbox">読み込みに失敗しました：${esc(e.message)}<br>起動用のファイル（起動.command）から開いてください。</div>`; console.error(e); });
 
 // テスト用に内部関数を公開
+// 数字の入力欄は、押したら中身が全選択される（そのまま打てば上書きできる）。全画面共通
+document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('input[type=number]')) setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); });
 window.PCS = { withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
