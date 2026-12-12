@@ -333,3 +333,14 @@ table.luck tr:hover{background:none;cursor:default}
 .teamgrid > .card.over{outline:2px dashed var(--accent)}
 .teamgrid.picking > .card{cursor:pointer;outline:2px dashed var(--accent)}
 .boxpick-bar{margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--track);border-left:3px solid var(--accent)}
+.boxgrid .box-empty{grid-column:1/-1}
+
+/* スクショから登録 */
+.import-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.import-box{margin:8px 0;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--panel)}
+.import-box h3{margin:0 0 6px}
+.import-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px;margin-top:6px}
+.import-row{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.import-row.warn{border-color:#eab308}
+.import-row .imp-main{flex:1;min-width:0}
+.warn-text{color:#eab308}

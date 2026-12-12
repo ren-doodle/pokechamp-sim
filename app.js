@@ -376,10 +376,274 @@ function renderTeam() {
       ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
     ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
     ${BOX_PICK != null ? `<div class="boxpick-bar">ボックスの<b>${esc(jaSpecies(getBox()[BOX_PICK]?.species || ''))}</b>と入れ替えるパーティのポケモンを押してください <button type="button" id="box-cancel" class="small">やめる</button></div>` : ''}
+    <div class="import-bar"><button type="button" id="t-import">📷 ゲームのスクショから登録</button><input type="file" id="t-import-file" accept="image/*" multiple hidden>
+      <span class="small muted">ゲームの「能力」と「ステータス」の画面を2枚まとめて選ぶ</span></div>
+    <div id="import-out">${importHTML()}</div>
     <div class="grid teamgrid ${BOX_PICK != null ? 'picking' : ''}">${team.map((s, i) => teamCard(s, i)).join('')}</div>
     ${boxHTML(team)}`;
   team.forEach((s, i) => bindTeamCard(i));
   bindBox(team);
+  bindImport(team);
+}
+// ================================================================ ゲームのスクショから登録（文字認識）
+// 文字認識は Tesseract.js（無料のライブラリ）を、ボタンを押したときだけ jsDelivr から読み込む。画像はブラウザの中だけで処理し、どこにも送らない
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let TESS_WORKER = null, IMPORT_DRAFT = null;
+async function getTessWorker(onMsg) {
+  if (!window.Tesseract) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = TESS_URL; sc.onload = res; sc.onerror = () => rej(new Error('文字認識の部品を読み込めませんでした（ネットにつながっているか確認してください）')); document.head.appendChild(sc); });
+  if (!TESS_WORKER) { onMsg?.('文字認識の準備中（初回だけ日本語データを読み込むので少しかかります）…'); TESS_WORKER = await window.Tesseract.createWorker('jpn'); }
+  return TESS_WORKER;
+}
+// 白い文字だけを残して黒く、それ以外を白にする（紫の背景・黄色の背景を消す）
+async function ocrCanvas(file) {
+  if (!file.type.startsWith('image/')) throw new Error(`${file.name}：画像ではありません`);
+  let bmp; try { bmp = await createImageBitmap(file); } catch { throw new Error(`${file.name}：画像を開けませんでした`); }
+  if (bmp.width < 400 || bmp.height < 200) throw new Error(`${file.name}：画像が小さすぎます（${bmp.width}×${bmp.height}）`);
+  const sc = Math.min(2600 / bmp.width, 1) * (bmp.width < 1600 ? 1600 / bmp.width : 1);
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) { const mn = Math.min(p[i], p[i + 1], p[i + 2]), mx = Math.max(p[i], p[i + 1], p[i + 2]); p[i] = p[i + 1] = p[i + 2] = mn > 185 && mx - mn < 45 ? 0 : 255; }
+  x.putImageData(d, 0, 0); return c;
+}
+// ---- 名前のあいまい一致（カタカナ→ひらがな・濁点/半濁点/小さい字/伸ばし棒を無視して比べる）
+const SMALL = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ' };
+function normJa(s) {
+  return (s || '').normalize('NFKC').replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)).normalize('NFD').replace(/[゙゚]/g, '').normalize('NFC')
+    .replace(/[ぁぃぅぇぉっゃゅょゎ]/g, ch => SMALL[ch]).replace(/[^ぁ-ゖ一-龯a-z0-9]/gi, '').toLowerCase();
+}
+function lev(a, b) { const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; }
+function simIn(seg, name) { // 文字列 seg の中に name がどれくらい含まれているか（0〜1）
+  const L = name.length; if (!L || !seg) return 0;
+  if (seg.includes(name)) return 1;
+  if (L <= 3) return 0; // 短い名前は完全一致だけ（誤爆防止）
+  let best = 0;
+  for (let w = Math.max(1, L - 1); w <= L + 1; w++) for (let i = 0; i + w <= seg.length; i++) best = Math.max(best, 1 - lev(seg.slice(i, i + w), name) / L);
+  if (seg.length < L - 1) best = Math.max(best, 1 - lev(seg, name) / L);
+  return best;
+}
+let OCR_DICT = null;
+function ocrDict() {
+  if (OCR_DICT) return OCR_DICT;
+  const mk = (list, ja) => { const m = new Map(); for (const n of list) { const k = normJa(ja(n)); if (k.length >= 2) { if (!m.has(k)) m.set(k, []); m.get(k).push(n); } } return [...m.entries()]; };
+  const baseJa = n => { const sp = gen.species.get(toID(n)); return JA.species[toID(sp?.baseSpecies || n)] || jaSpecies(n); };
+  OCR_DICT = { species: mk(SPECIES_LIST, baseJa), move: mk(ALL_MOVES, jaMove), ability: mk([...gen.abilities].map(a => a.name), jaAbility), item: mk(allowedItems(), jaItem) };
+  return OCR_DICT;
+}
+function bestMatch(text, kinds, only = null, min = 0.7) {
+  const seg = normJa(text); if (seg.length < 2) return null;
+  let best = null;
+  for (const kind of kinds) for (const [k, names0] of ocrDict()[kind]) {
+    const names = only ? names0.filter(n => only.has(n)) : names0; if (!names.length) continue;
+    const s = simIn(seg, k); if (s < (k.length <= 4 ? Math.max(min, 0.75) : min)) continue;
+    if (!best || s > best.score + 1e-9 || (Math.abs(s - best.score) < 1e-9 && k.length > best.len)) best = { kind, names, score: s, len: k.length };
+  }
+  return best;
+}
+// ---- 文字認識の結果を「同じ行で近い単語」ごとにまとめる
+function ocrSegments(words) {
+  const ws = words.filter(w => w.text.trim()).map(w => ({ t: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1, yc: (w.bbox.y0 + w.bbox.y1) / 2, h: Math.max(8, w.bbox.y1 - w.bbox.y0) })).sort((a, b) => a.yc - b.yc || a.x0 - b.x0);
+  // 同じ行＝縦の位置が半分以上重なる（文字の大きさが違う見出しと本文が混ざっても崩れないように）
+  const lines = [];
+  for (const w of ws) {
+    const L = lines.find(l => Math.min(l.y1, w.y1) - Math.max(l.y0, w.y0) > 0.5 * Math.min(l.y1 - l.y0, w.h));
+    if (L) { L.ws.push(w); const n = L.ws.length; L.y0 += (w.y0 - L.y0) / n; L.y1 += (w.y1 - L.y1) / n; } else lines.push({ y0: w.y0, y1: w.y1, ws: [w] });
+  }
+  const out = [];
+  for (const l of lines) {
+    l.ws.sort((a, b) => a.x0 - b.x0);
+    const hs = l.ws.map(w => w.h).sort((a, b) => a - b), h = hs[hs.length >> 1], yc = (l.y0 + l.y1) / 2;
+    let cur = null;
+    for (const w of l.ws) { if (cur && w.x0 - cur.x1 < h * 0.8) { cur.t += w.t; cur.x1 = w.x1; } else { cur = { t: w.t, x0: w.x0, x1: w.x1, y: yc, h }; out.push(cur); } }
+  }
+  return out;
+}
+// ポケモン名の位置でカードを決める（2列×3段のレイアウトを想定。列や段の数は自動）
+function ocrCards(segs, width) {
+  const cards = [];
+  // ポケモン名：特性・持ち物・技の名前より強く一致し、ほぼ完全に読めたものだけ（ゴミ文字の誤爆防止）
+  const pre = [];
+  for (const s of segs) {
+    const m = bestMatch(s.t, ['species']); if (!m || !(m.score === 1 || (m.score >= 0.75 && m.len >= 4))) continue;
+    const o = bestMatch(s.t, ['ability', 'item', 'move']); if (o && (o.score > m.score || (o.score === m.score && o.len >= m.len))) continue; // 技・特性・持ち物（ボーマンダナイト等）の方が合うなら名前ではない
+    pre.push({ ...s, cand: m.names, name: s.t, sc: m.score });
+  }
+  // 自信が低い候補は、同じ高さの別の列にもポケモン名があるときだけ採用（ラベルの読み間違いを拾わない）
+  for (const p of pre) if (p.sc >= 0.85 || pre.some(q => q !== p && Math.abs(q.y - p.y) < p.h && Math.abs(q.x0 - p.x0) > width * 0.2))
+    if (!cards.some(c => Math.abs(c.x0 - p.x0) < width * 0.1 && Math.abs(c.y - p.y) < p.h * 3)) cards.push(p);
+  // 2列×3段のマス目に並べ、読めなかったマスは「名前不明のカード」として足す（ステータス画面や持ち物から名前を補う）
+  const colX = [], rowY = [];
+  for (const c of cards) { if (!colX.some(x => Math.abs(x - c.x0) < width * 0.12)) colX.push(c.x0); if (!rowY.some(y => Math.abs(y - c.y) < c.h * 3)) rowY.push(c.y); }
+  colX.sort((a, b) => a - b); rowY.sort((a, b) => a - b);
+  const hMed = cards.length ? cards.map(c => c.h).sort((a, b) => a - b)[cards.length >> 1] : 20;
+  if (cards.length >= 3) rowY.forEach((y, r) => colX.forEach((x, c) => { if (!cards.some(k => Math.abs(k.x0 - x) < width * 0.12 && Math.abs(k.y - y) < k.h * 3)) cards.push({ x0: x, x1: x, y, h: hMed, cand: [], name: '' }); }));
+  for (const c of cards) c.grid = rowY.findIndex(y => Math.abs(y - c.y) < c.h * 3) * colX.length + colX.findIndex(x => Math.abs(x - c.x0) < width * 0.12);
+  const xs = colX;
+  const colGap = cards.length > 1 ? Math.max(...cards.map(c => c.x0)) - Math.min(...cards.map(c => c.x0)) : 0;
+  const gap = colGap > width * 0.2 ? colGap : width * 0.4;
+  cards.sort((a, b) => (Math.abs(a.y - b.y) < a.h ? a.x0 - b.x0 : a.y - b.y));
+  return { cards, gap, cols: xs.length };
+}
+function cardOf(cards, s, gap) {
+  let best = null;
+  for (const c of cards) { if (c.x0 > s.x0 + gap * 0.05 || c.y > s.y + c.h * 0.8 || s.x0 - c.x0 > gap * 0.95) continue; if (!best || c.y > best.y + 1 || (Math.abs(c.y - best.y) <= 1 && c.x0 > best.x0)) best = c; }
+  return best;
+}
+function parseAbilityShot(words, width) {
+  const segs = ocrSegments(words), { cards, gap } = ocrCards(segs, width);
+  for (const c of cards) { c.moves = []; c.left = []; }
+  for (const s of segs) {
+    const c = cardOf(cards, s, gap); if (!c) continue;
+    const rel = s.x0 - c.x0;
+    if (rel > gap * 0.33) { c.raw = c.raw || []; c.raw.push(s); }
+    else if (s.y > c.y + c.h * 0.5) {
+      const abil = c.cand.length ? new Set(c.cand.flatMap(n => speciesAbilities(n))) : null;
+      const m = (abil ? bestMatch(s.t, ['ability'], abil, 0.6) : bestMatch(s.t, ['ability'])) || bestMatch(s.t, ['item']); if (m) c.left.push({ ...m, y: s.y });
+    }
+  }
+  // 技：そのポケモンが覚える技に絞ると、少し崩れた文字でも当てられる
+  for (const c of cards) {
+    const learn = new Set(c.cand.flatMap(n => learnable(n) || []));
+    for (const s of c.raw || []) { const m = (learn.size ? bestMatch(s.t, ['move'], learn, 0.55) : null) || bestMatch(s.t, ['move']); if (m && c.moves.length < 4 && !c.moves.some(x => x.name === m.names[0])) c.moves.push({ name: m.names[0], y: s.y }); }
+  }
+  return cards.map(c => {
+    c.left.sort((a, b) => a.y - b.y);
+    const ab = c.left.find(m => m.kind === 'ability'), it = c.left.find(m => m.kind === 'item' && (!ab || m.y > ab.y));
+    return { name: c.name, cand: c.cand, grid: c.grid, ability: ab?.names || [], item: it?.names[0] || '', moves: c.moves.sort((a, b) => a.y - b.y).map(m => m.name) };
+  });
+}
+// ステータス画面：数字の列（実数値・能力ポイント×2）を位置で拾う
+function parseStatusShot(words, symbols, width) {
+  const segs = ocrSegments(words), { cards, gap } = ocrCards(segs, width);
+  const dg = symbols.filter(s => /^[0-9]$/.test(s.text)).map(s => ({ t: s.text, x: s.bbox.x0, yc: (s.bbox.y0 + s.bbox.y1) / 2, h: s.bbox.y1 - s.bbox.y0 }));
+  if (!dg.length) return cards.map(c => ({ name: c.name, cand: c.cand, grid: c.grid, rows: [] }));
+  const H = dg.map(d => d.h).sort((a, b) => a - b)[dg.length >> 1];
+  return cards.map(c => {
+    const below = cards.filter(o => o !== c && Math.abs(o.x0 - c.x0) < gap * 0.3 && o.y > c.y).map(o => o.y);
+    const yEnd = below.length ? Math.min(...below) - c.h * 0.5 : Infinity;
+    const mine = dg.filter(d => d.x > c.x0 - gap * 0.1 && d.x < c.x0 + gap * 0.9 && d.yc > c.y + c.h * 0.6 && d.yc < yEnd).sort((a, b) => a.x - b.x);
+    // 列：x の間が数字2.2個ぶん以上あいたら別の列。数字の少ない列（ゴミ）は捨てて、多い順に4列
+    const cols = []; for (const d of mine) { const last = cols[cols.length - 1]; if (last && d.x - last.lx < H * 2.2) { last.ds.push(d); last.lx = d.x; } else cols.push({ ds: [d], lx: d.x }); }
+    const rowsY = []; for (const d of [...mine].sort((a, b) => a.yc - b.yc)) { if (!rowsY.length || d.yc - rowsY[rowsY.length - 1] > H * 0.9) rowsY.push(d.yc); }
+    const rowCount = col => new Set(col.ds.map(d => rowsY.findIndex(y => Math.abs(y - d.yc) < H * 0.9))).size;
+    const keep = cols.filter(cl => rowCount(cl) >= 2).sort((a, b) => rowCount(b) - rowCount(a)).slice(0, 4).sort((a, b) => a.ds[0].x - b.ds[0].x);
+    const rows = rowsY.filter(y => keep.some(cl => cl.ds.some(d => Math.abs(d.yc - y) < H * 0.9))).slice(0, 3).map(y => keep.map(cl => { const t = cl.ds.filter(d => Math.abs(d.yc - y) < H * 0.9).sort((a, b) => a.x - b.x).map(d => d.t).join(''); return t ? +t : null; }));
+    return { name: c.name, cand: c.cand, grid: c.grid, rows, colsOk: keep.length === 4 };
+  });
+}
+// 実数値から能力ポイントと性格を逆算（読み取った能力ポイントは答え合わせに使う）
+const STAT_ORDER = [['hp', 'spa'], ['atk', 'spd'], ['def', 'spe']];
+function inferSpread(species, rows) {
+  const base = gen.species.get(toID(species))?.baseStats; if (!base || rows.length < 3) return null;
+  const act = {}, pts = {};
+  STAT_ORDER.forEach(([l, r], i) => { const row = rows[i] || []; act[l] = row[0]; pts[l] = row[1]; act[r] = row[2]; pts[r] = row[3]; });
+  const calc = (k, p, m) => k === 'hp' ? base.hp + 75 + p : Math.floor((base[k] + 20 + p) * m);
+  let best = null;
+  for (const nat of gen.natures) {
+    const sp = {}; let bad = 0, agree = 0;
+    for (const k of STATS) {
+      const m = nat.plus === k && nat.minus !== k ? 1.1 : nat.minus === k && nat.plus !== k ? 0.9 : 1;
+      let p = null; for (let q = 0; q <= RULE.statPoints.perStat; q++) if (calc(k, q, m) === act[k]) { p = q; if (q === pts[k]) break; }
+      if (p == null) { bad++; p = pts[k] >= 0 && pts[k] <= RULE.statPoints.perStat ? pts[k] : 0; } else if (p === pts[k]) agree++;
+      sp[k] = p;
+    }
+    const total = STATS.reduce((t, k) => t + sp[k], 0), score = bad * 10 + (total > RULE.statPoints.total ? 20 : 0) - agree;
+    if (!best || score < best.score) best = { nature: nat.name, sp, score, bad, total };
+  }
+  return best;
+}
+async function readScreenshots(files, onMsg) {
+  const w = await getTessWorker(onMsg);
+  const ab = [], st = [], errs = [];
+  for (const [i, f] of [...files].entries()) {
+    try {
+      onMsg?.(`${i + 1}/${files.length}枚目を読み取り中…`);
+      const c = await ocrCanvas(f);
+      const { data } = await w.recognize(c);
+      const digits = (data.symbols || []).filter(s => /^[0-9]$/.test(s.text)).length;
+      const statusLike = digits >= 40 && /すばやさ|ほうぎょ|こうげき|HP/i.test(data.text.replace(/\s/g, ''));
+      const res = statusLike ? parseStatusShot(data.words, data.symbols || [], c.width) : parseAbilityShot(data.words, c.width);
+      if (!res.length) { errs.push(`${f.name}：ポケモンの名前が読み取れませんでした（ゲームの「能力」か「ステータス」の画面か確認してください）`); continue; }
+      (statusLike ? st : ab).push(...res);
+    } catch (e) { errs.push(e.message); }
+  }
+  return { ab, st, errs };
+}
+// 2枚の結果をポケモン名で合わせ、フォルム（ヒスイ等）は実数値が合うものを選ぶ
+function buildDraft({ ab, st, errs }) {
+  // 名前が読めなかったカードは、もう1枚の同じマスのカード → メガストーン（ボーマンダナイト等）の順で名前を補う
+  for (const r of ab) if (!r.cand.length) { const o = st.find(x => x.grid === r.grid && x.cand.length); const mega = r.item && C.MEGA_STONES[r.item] ? Object.keys(C.MEGA_STONES[r.item]) : []; r.cand = o ? o.cand : mega; }
+  for (const r of st) if (!r.cand.length) { const o = ab.find(x => x.grid === r.grid && x.cand.length); if (o) r.cand = o.cand; }
+  const unknown = [...ab, ...st].filter(r => !r.cand.length).length;
+  ab = ab.filter(r => r.cand.length); st = st.filter(r => r.cand.length);
+  const key = r => normJa(JA.species[toID(gen.species.get(toID(r.cand[0]))?.baseSpecies || r.cand[0])] || r.cand[0]);
+  const order = [], byKey = new Map();
+  for (const r of [...ab, ...st]) { const k = key(r); if (!byKey.has(k)) { byKey.set(k, { a: null, s: null }); order.push(k); } const e = byKey.get(k); if (ab.includes(r)) e.a = e.a || r; else e.s = e.s || r; }
+  const warnTop = [...errs];
+  if (unknown) warnTop.push(`名前が読み取れなかったポケモンが${unknown}か所あります（下の一覧にいなければ、登録したあとで手で足してください）`);
+  if (order.length > 6) warnTop.push(`ポケモンが${order.length}体見つかったので、最初の6体だけにしました`);
+  const list = order.slice(0, 6).map(k => {
+    const { a, s } = byKey.get(k), warn = [];
+    const cands = (a || s).cand;
+    let species = cands[0], spread = null;
+    if (s?.rows?.length === 3) { let best = null; for (const c of cands) { const sp = inferSpread(c, s.rows); if (sp && (!best || sp.score < best.spread.score)) best = { c, spread: sp }; } if (best) { species = best.c; spread = best.spread; } }
+    else if (cands.length > 1) species = cands.find(c => usageById[toID(c)]) || cands[0];
+    const legal = speciesAbilities(species);
+    const set = usageSet(species);
+    if (a) {
+      const abName = a.ability.find(n => legal.includes(n));
+      if (abName) set.ability = abName; else warn.push('特性が読めなかったので、よく使われる特性にしました');
+      set.item = a.item || ''; if (!a.item) warn.push('持ち物が読めなかった（持っていないなら問題なし）');
+      set.moves = [...new Set(a.moves)].slice(0, 4); while (set.moves.length < 4) set.moves.push('');
+      if (set.moves.filter(Boolean).length < 4) warn.push(`技が${set.moves.filter(Boolean).length}つしか読めませんでした`);
+    } else warn.push('「能力」画面が無いので、特性・持ち物・技はよく使われる型を仮に入れました');
+    if (spread) {
+      set.sp = spread.sp; set.nature = spread.nature;
+      if (spread.bad) warn.push('実数値の一部が読めず、能力ポイントは読み取った数字をそのまま使いました');
+      if (spread.total > RULE.statPoints.total) warn.push(`能力ポイントの合計が${spread.total}（上限${RULE.statPoints.total}）になったので確認してください`);
+    } else warn.push(s ? 'ステータスの数字が読み取れず、能力ポイントと性格はよく使われる型を仮に入れました' : '「ステータス」画面が無いので、能力ポイントと性格はよく使われる型を仮に入れました');
+    return { set: cleanSet(set), warn, on: true };
+  }).filter(x => x.set);
+  return { list, warnTop };
+}
+function importHTML() {
+  const D = IMPORT_DRAFT; if (!D) return '';
+  if (D.busy) return `<div class="import-box"><div class="spinner-row">⏳ ${esc(D.busy)}</div></div>`;
+  const spTxt = sp => STATS.map(k => `${({ hp: 'H', atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' })[k]}${sp[k]}`).join(' ');
+  return `<div class="import-box">
+    <h3>スクショから読み取った内容（${D.list.length}体）</h3>
+    ${D.warnTop.map(w => `<div class="warnbox">⚠︎ ${esc(w)}</div>`).join('')}
+    ${D.list.length ? `<div class="small muted">チェックを外したポケモンは登録しません。登録したあと、いつもの画面で細かく直せます</div>
+    <div class="import-list">${D.list.map((x, i) => { const s = x.set; return `<label class="import-row ${x.warn.length ? 'warn' : ''}"><input type="checkbox" class="imp-on" data-i="${i}" ${x.on ? 'checked' : ''}>
+      ${spriteHTML(s.species, 'small')}<div class="imp-main"><b>${esc(jaSpecies(s.species))}</b>
+      <div class="small">${esc(jaAbility(s.ability))}／${esc(jaItem(s.item) || 'もちものなし')}／${esc(jaNature(s.nature))}／${spTxt(s.sp)}</div>
+      <div class="small">${s.moves.filter(Boolean).map(m => esc(jaMove(m))).join('・') || '技なし'}</div>
+      ${x.warn.map(w => `<div class="small warn-text">⚠︎ ${esc(w)}</div>`).join('')}</div></label>`; }).join('')}</div>
+    <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="primary" id="imp-ok">チェックしたポケモンをパーティに登録</button><button type="button" id="imp-cancel">やめる</button></div>
+    <div class="small muted">今のパーティのポケモンはボックスに移します（消えません）</div>`
+    : `<div class="row" style="margin-top:6px"><button type="button" id="imp-cancel">閉じる</button></div>`}</div>`;
+}
+function bindImport(team) {
+  const btn = document.getElementById('t-import'), inp = document.getElementById('t-import-file'); if (!btn) return;
+  btn.onclick = () => inp.click();
+  inp.onchange = async () => {
+    const files = [...inp.files]; inp.value = ''; if (!files.length) return;
+    if (files.length > 4) { IMPORT_DRAFT = { list: [], warnTop: ['一度に読み取れるのは4枚までです（「能力」と「ステータス」の2枚を選んでください）'] }; renderTeam(); return; }
+    const msg = t => { IMPORT_DRAFT = { busy: t }; const box = document.getElementById('import-out'); if (box) box.innerHTML = importHTML(); };
+    btn.disabled = true;
+    try { msg('準備中…'); const r = await readScreenshots(files, msg); IMPORT_DRAFT = buildDraft(r); }
+    catch (e) { IMPORT_DRAFT = { list: [], warnTop: [e.message || String(e)] }; }
+    renderTeam();
+  };
+  const out = document.getElementById('import-out'); if (!out || !IMPORT_DRAFT || IMPORT_DRAFT.busy) return;
+  out.querySelectorAll('.imp-on').forEach(c => c.onchange = () => { IMPORT_DRAFT.list[+c.dataset.i].on = c.checked; });
+  const cancel = document.getElementById('imp-cancel'); if (cancel) cancel.onclick = () => { IMPORT_DRAFT = null; renderTeam(); };
+  const ok = document.getElementById('imp-ok'); if (ok) ok.onclick = () => {
+    const picked = IMPORT_DRAFT.list.filter(x => x.on).map(x => x.set); if (!picked.length) return;
+    const box = getBox(); for (const t of team) if (t) box.push(t);
+    const next = picked.slice(0, RULE.teamSize); while (next.length < RULE.teamSize) next.push(null);
+    save('box', box); save('team', next); IMPORT_DRAFT = null; renderTeam();
+  };
 }
 // ================================================================ ボックス（パーティに入れていないポケモンの保管庫）
 let BOX_PICK = null; // ボックスから選んで、パーティの誰と入れ替えるか待っている状態
@@ -390,7 +654,7 @@ function boxHTML(team) {
     <div class="small muted">パーティに入れていないポケモンの置き場所。「パーティへ」で入れ替え（パソコンはドラッグでも入れ替えできる）</div>
     <div class="boxgrid">${box.map((b, k) => `<div class="boxcard ${BOX_PICK === k ? 'on' : ''}" draggable="true" data-box="${k}">
       ${spriteHTML(b.species, 'small')}<div class="bx-main"><b>${esc(jaSpecies(b.species))}</b><div class="small muted">${esc(jaItem(b.item) || 'もちものなし')}・${b.moves.filter(Boolean).map(m => esc(jaMove(m))).join('／')}</div></div>
-      <div class="bx-btns"><button type="button" class="small bx-in">パーティへ</button><button type="button" class="small danger bx-del">削除</button></div></div>`).join('') || '<div class="muted small">まだ空です。パーティのポケモンの「ボックスへ」で移せます</div>'}</div>`;
+      <div class="bx-btns"><button type="button" class="small bx-in">パーティへ</button><button type="button" class="small danger bx-del">削除</button></div></div>`).join('') || '<div class="muted small box-empty">まだ空です。パーティのポケモンの「ボックスへ」を押すと、ここにしまえます</div>'}</div>`;
 }
 function bindBox(team) {
   const box = getBox();
@@ -2338,4 +2602,4 @@ init().catch(e => { document.getElementById('app').innerHTML = `<div class="warn
 // テスト用に内部関数を公開
 // 数字の入力欄は、押したら中身が全選択される（そのまま打てば上書きできる）。全画面共通
 document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('input[type=number]')) setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); });
-window.PCS = { mulberry32, setRng: x => { RNG = x; }, setOppLimit: n => { OPP_MOVE_LIMIT = n; }, oppGreedyAct, greedyNode, withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
+window.PCS = { readScreenshots, buildDraft, ocrCanvas, ocrSegments, ocrCards, bestMatch, getTessWorker, parseAbilityShot, parseStatusShot, mulberry32, setRng: x => { RNG = x; }, setOppLimit: n => { OPP_MOVE_LIMIT = n; }, oppGreedyAct, greedyNode, withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
