@@ -1025,7 +1025,7 @@ function renderSetup() {
     </div>
   </div>
   ${setup.myPick.length ? `<h3 class="sec me">こちらの${setup.myPick.length}体<span class="small muted">（並び順＝出す順）</span></h3>
-  <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k) : '').join('')}</div>` : ''}
+  <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k, p) : '').join('')}</div>` : ''}
   <h3 class="sec opp">相手の${setup.opp.length || ''}体<span class="small muted">（最初は一番使われている型）</span></h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
   ${(() => {
@@ -1088,6 +1088,17 @@ function renderSetup() {
   setup.opp.forEach((o, i) => bindOppCard(setup, i));
   myFree.forEach(x => bindOppCard(setup, x.k, true));
   app.querySelectorAll('.go-team').forEach(b => b.onclick = () => go('team'));
+  // こちらの3体：技をその場で変える（マイパーティに保存）
+  app.querySelectorAll('.card[data-ti]').forEach(card => card.querySelectorAll('.pp-move').forEach(inp => {
+    inp.dataset.allowEmpty = 1;
+    const ti = +card.dataset.ti, sp = getTeam()[ti]?.species;
+    attachCombo(inp, () => moveOptionsFor(sp), n => {
+      const team = getTeam(), m = team[ti]; if (!m) return;
+      const j = +inp.dataset.j, dup = n ? m.moves.findIndex((x, k) => k !== j && x === n) : -1;
+      if (dup >= 0) m.moves[dup] = m.moves[j]; // 同じ技が別の欄にあれば入れ替え
+      m.moves[j] = n; save('team', team); renderSetup();
+    });
+  }));
   app.querySelector('#s-rand').onclick = () => {
     const n = setup.opp.length;
     if (!n || n >= RULE.pickSize) setup.opp = randomPicks(RULE.pickSize);
@@ -1155,11 +1166,11 @@ function oppDefaultSet(name) {
   s.pick4 = defaultPick4(s);
   return s;
 }
-// マイパーティから選んだポケモンの型（見るだけ。変更はマイパーティ画面で）
-function partyPickCard(s, k) {
+// マイパーティから選んだポケモンの型（技はここで変えられる＝マイパーティに保存。ほかはマイパーティ画面で）
+function partyPickCard(s, k, ti) {
   const st = statsOf(s), mega = megaForm(s), stM = mega ? statsOf(s, true) : null;
   const line = x => STATS.map(q => `${STAT_S[q]}${x?.[q] ?? '-'}`).join(' ');
-  return `<div class="card mine">
+  return `<div class="card mine" data-ti="${ti}">
     <div class="head">${spriteHTML(s.species)}<div style="flex:1"><b>${k + 1}番目${k === 0 ? '（先発）' : ''} ${esc(jaSpecies(s.species))}</b>
       <div>${typesHTML(s.species)} <span class="pill">マイパーティ</span></div></div>
       <button type="button" class="small go-team" title="マイパーティ画面で編集">編集</button></div>
@@ -1171,7 +1182,8 @@ function partyPickCard(s, k) {
     </div>
     <div class="small"><b>実数値</b> ${line(st)}</div>
     ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
-    <div class="small" style="margin-top:4px"><b>技</b> ${s.moves.filter(Boolean).map(m => esc(jaMove(m))).join('・') || '（未登録）'}</div>
+    <div class="small" style="margin-top:6px"><b>技</b> <span class="muted">（変えるとマイパーティにも保存）</span></div>
+    <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="pp-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}">`).join('')}</div>
   </div>`;
 }
 function oppCard(o, i, mine = false) {
