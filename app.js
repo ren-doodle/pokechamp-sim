@@ -922,12 +922,19 @@ function solveNode(s, depth, memo) {
   memo.set(key, r);
   return r;
 }
-const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガ→' : ''}${jaMove(a.move)}` : a.type === 'switch' ? `交代→${jaSpecies(s.sides[side].team[a.to].set.species)}` : '—';
+const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガシンカ＋' : ''}${jaMove(a.move)}` : a.type === 'switch' ? `${jaSpecies(curSpecies(s.sides[side].team[a.to]))}に交代` : '—';
 // 「誰が何をしたか」付きの表示（最善手読みの表用）
 function actWho(s, side, a) {
-  const cur = active(s, side), nm = jaSpecies(curSpecies(cur));
-  if (a.type === 'move') return `<b>${esc(nm)}</b>${a.mega && canMega(s, side) ? `<span class="pill">メガシンカ</span>` : ''} の <b>${esc(jaMove(a.move))}</b>`;
-  if (a.type === 'switch') { const to = esc(jaSpecies(s.sides[side].team[a.to].set.species)); return cur.fainted ? `<b>${to}</b> を出す` : `${esc(nm)} → <b>${to}</b> に交代`; }
+  const cur = active(s, side), nm = esc(jaSpecies(curSpecies(cur)));
+  if (a.type === 'move') {
+    const mv = gen.moves.get(toID(a.move)), kind = mv?.category === 'Status' ? '変化' : '攻撃';
+    const who = a.mega && canMega(s, side) ? `${nm}<span class="pill">メガシンカ→${esc(jaSpecies(megaForm(cur.set)))}</span>` : `<b>${nm}</b>`;
+    return `<span class="muted">${kind}：</span>${who} の <b>${esc(jaMove(a.move))}</b>`;
+  }
+  if (a.type === 'switch') {
+    const to = esc(jaSpecies(curSpecies(s.sides[side].team[a.to])));
+    return cur.fainted ? `<span class="muted">繰り出し：</span><b>${to}</b>` : `<span class="muted">交代：</span>${nm} → <b>${to}</b>`;
+  }
   return '<span class="muted">—</span>';
 }
 let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
@@ -955,9 +962,9 @@ async function solveGame(s0, depth, onProgress) {
 function solveResultHTML(res) {
   const f = res.final;
   const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
-  const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(m.set.species))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
+  const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(curSpecies(m)))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
   const rows = res.line.slice(1).map(x => {
-    const alt = side => x.note[side].length > 1 ? `<div class="small muted">迷い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
+    const alt = side => x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
     const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり/.test(l))
       .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
@@ -969,7 +976,7 @@ function solveResultHTML(res) {
     <table class="moves solve"><tr><th>手順</th><th>こちらの行動</th><th>相手の行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
     <div class="small muted">残りHP：太字＝場に出ているポケモン、×＝ひんし</div>
     <div class="small muted" style="margin-top:6px">前提：${esc(modeLabel())}・急所／命中ミス／追加効果なし・同速はこちら先攻・相手の型は想定どおり・PPはチャンピオンズの規則（基本PPは最大20、PP＝(基本PP÷5＋1)×4）で消費・切れたらわるあがき・毎ターン${SOLVE_DEPTH}ターン先まで総当たりで読む近似。
-      「迷い」は、相手に読まれないよう混ぜるべき手とその比率（15%以上のみ表示）。表は比率が一番高い手を採用した流れ。</div>
+      「読み合い」＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈・15%以上のみ表示）。表は割合が一番高い手を選んだ場合の流れ。</div>
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
 }
 // ボタンから呼ぶ：結果を el に表示
