@@ -288,3 +288,7 @@ a{color:var(--link,#93c5fd)}
 .hpleft{display:flex;height:8px;background:var(--track);border-radius:4px;min-width:80px;overflow:hidden}
 .hpleft>i{display:block;height:100%}
 table.moves .hpleft{min-width:60px}
+/* 相手決め打ちモード */
+.mode-banner{margin:8px 0;padding:6px 10px;border-left:3px solid var(--opp);background:var(--track);border-radius:4px;font-size:13px;font-weight:700}
+#wr-box2{margin-top:8px;opacity:.85}
+.mc-opt select{max-width:100%}

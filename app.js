@@ -698,6 +698,7 @@ function renderSetup() {
     <div class="modecard ai">
       <div class="mc-title">🧠 自動で決着まで（勝敗予測）</div>
       <div class="mc-desc">お互いが最善手を選び続けたら、どちらが勝つかを最後まで計算します。</div>
+      <label class="mc-opt">相手の動き ${oppModeSelect()}</label>
       <label class="mc-opt">読みの深さ ${depthSelect()}</label>
       <button class="primary mc-btn" id="s-solve" ${ready ? '' : 'disabled'}>${ready ? `${vs} の勝敗を予測する` : 'まず両方のポケモンを選んでください'}</button>
     </div></div>
@@ -958,7 +959,7 @@ const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) 
 function actWho(s, side, a) {
   const cur = active(s, side), nm = esc(jaSpecies(curSpecies(cur)));
   if (a.type === 'move') {
-    const mv = gen.moves.get(toID(a.move)), kind = mv?.category === 'Status' ? '変化' : '攻撃';
+    const cat = gen.moves.get(toID(a.move))?.category || (() => { try { return new C.Move(gen, a.move).category; } catch { return ''; } })(), kind = cat === 'Status' ? '変化' : '攻撃';
     const who = a.mega && canMega(s, side) ? `${nm}<span class="pill">メガシンカ→${esc(jaSpecies(megaForm(cur.set)))}</span>` : `<b>${nm}</b>`;
     return `<span class="muted">${kind}：</span>${who} の <b>${esc(jaMove(a.move))}</b>${a.pivotTo != null ? ` → <b>${esc(jaSpecies(curSpecies(s.sides[side].team[a.pivotTo])))}</b> に交代` : ''}`;
   }
@@ -972,11 +973,20 @@ let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
 const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
   <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先・数秒）</option>
   <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
-async function solveGame(s0, depth, onProgress) {
+async function solveGame(s0, depth, onProgress, mode = 'eq') {
   let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
   const line = [{ state: s, acts: null }];
   for (let step = 0; step < 150 && !s.over; step++) {
     const memo = new Map();
+    if (mode === 'greedy') {
+      const g = greedyNode(s, depth, memo);
+      const acts = { me: g.best, opp: g.o };
+      // こちらの次点（評価の差が小さい手）を参考に出す
+      const alts = g.A.map((a, i) => [a, g.vals[i]]).filter(([a]) => a !== g.best).sort((x, y) => y[1] - x[1]);
+      const next = solverStep(s, acts);
+      line.push({ state: next, acts, note: { me: [], opp: [], alt: alts.length && g.vals.length > 1 && g.v - alts[0][1] < 15 ? alts[0][0] : null, v: g.v }, from: s });
+      s = next; onProgress?.(step + 1, s); await new Promise(res => setTimeout(res, 0)); continue;
+    }
     const r = solveNode(s, depth, memo);
     const pick = (p, acts) => acts[p.indexOf(Math.max(...p))];
     const acts = { me: pick(r.a, r.A), opp: pick(r.b, r.B) };
@@ -990,11 +1000,58 @@ async function solveGame(s0, depth, onProgress) {
   }
   return { line, final: s };
 }
+// ================================================================ 相手決め打ちモード
+// 相手は毎ターン「打つ確率（推定）」が一番高い技を出す（相手の想定の技の中から）。自分からは交代しない。
+// 倒れたときの交代先は、こちらの一番強い技を一番軽く受けられる控え。こちらはそれを知ったうえで最善手を探す。
+let OPP_MODE = localStorage.getItem('pcs:oppMode') || 'eq';
+const oppModeSelect = () => `<select class="opp-mode" title="相手の動き" onchange="localStorage.setItem('pcs:oppMode', this.value)">
+  <option value="eq" ${OPP_MODE === 'eq' ? 'selected' : ''}>読み合いで最善を返してくる（強い相手）</option>
+  <option value="greedy" ${OPP_MODE === 'greedy' ? 'selected' : ''}>一番打ちそうな技を決め打ち</option></select>`;
+let GREEDY_CACHE = new Map();
+function oppGreedyAct(s) {
+  if (s.over) return { type: 'none' };
+  const key = solveKey(s); if (GREEDY_CACHE.has(key)) return GREEDY_CACHE.get(key);
+  let act;
+  const B = solverActions(s, 'opp');
+  if (s.pending) {
+    if (!s.pending.opp) act = { type: 'none' };
+    else { const best = switchOptions(s, 'opp')[0]; act = B.find(b => b.to === best?.idx) || B[0]; }
+  } else {
+    let moves = B.filter(b => b.type === 'move');
+    // 前のターンに失敗した技（ふいうちが空振り等）は、人間の相手なら続けて選ばない
+    const L = (s.log || []).filter(l => typeof l === 'string'), failed = new Set();
+    L.forEach((l, i) => { const m = l.match(/^相手の.+?の(.+)！$/); if (m && /^\s+しかし(うまくきまらなかった|失敗|効かなかった)/.test(L[i + 1] || '')) failed.add(m[1]); });
+    if (failed.size && moves.some(b => !failed.has(jaMove(b.move)))) moves = moves.filter(b => !failed.has(jaMove(b.move)));
+    const names = [...new Set(moves.map(b => b.move))];
+    const opts = names.length ? moveOptions(s, 'opp', names) : [];
+    let name = names[0];
+    if (opts.length) { const p = useProb(opts); name = opts.reduce((a, o) => (p[o.name] > p[a.name] ? o : a), opts[0]).name; }
+    const cand = moves.filter(b => b.move === name);
+    if (cand.length > 1) { const sd = s.sides.opp, bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0); const d = pivotDefault(s, 'opp', bench); act = cand.find(b => b.pivotTo === d) || cand[0]; }
+    else act = cand[0] || B[0];
+  }
+  if (GREEDY_CACHE.size > 200000) GREEDY_CACHE = new Map();
+  GREEDY_CACHE.set(key, act);
+  return act;
+}
+// 相手の手が決まっているので、こちらは一番評価が高くなる手を選ぶだけ（読み合いなし）
+function greedyNode(s, depth, memo) {
+  if (s.over || depth <= 0) return { v: evalState(s) };
+  const key = 'g' + depth + '|' + solveKey(s);
+  if (memo.has(key)) return memo.get(key);
+  const A = solverActions(s, 'me'), o = oppGreedyAct(s);
+  const vals = A.map(a => greedyNode(solverStep(s, { me: a, opp: o }), s.pending ? depth : depth - 1, memo).v);
+  let k = 0; vals.forEach((v, i) => { if (v > vals[k]) k = i; });
+  const r = { v: vals[k], A, vals, best: A[k], o };
+  memo.set(key, r);
+  return r;
+}
+
 // ================================================================ 勝率（運ありで N 戦自動対戦）
 // 結果だけサイコロを振る（命中・急所・乱数16段階・まひ・ねむりのターン数・こおり・追加効果・同速）。
 // 手の選び方は運なしの読み（深さ depth）で、読み合いの場面は均衡の割合どおりにくじ引きで選ぶ。
 const LUCK_JA = { crit: '急所に当てられた', miss: 'こちらの技が外れた', para: 'まひで動けなかった', flinch: 'ひるまされた', frz: 'こおって動けなかった', status: '追加効果で状態異常にされた', drop: '追加効果で能力を下げられた' };
-async function winRate(s0, depth, N, onProgress, isCancelled) {
+async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
   const R = { n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} };
   const pickBy = (p, L, r) => { let x = r(), k = 0; for (; k < p.length - 1; k++) { x -= p[k]; if (x < 0) break; } return L[k]; };
   // 高速化：読みの結果を全試合で使い回す。HPは5%刻みにまとめて「ほぼ同じ局面」は同じ判断にする（近似）
@@ -1006,8 +1063,8 @@ async function winRate(s0, depth, N, onProgress, isCancelled) {
     for (let step = 0; step < 150 && !s.over; step++) {
       if (memo.size > 300000) memo = new Map();
       const pk = bucketKey(s); let node = policy.get(pk);
-      if (!node) { node = solveNode(s, depth, memo); policy.set(pk, node); }
-      const acts = { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
+      if (!node) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
+      const acts = mode === 'greedy' ? { me: node.best, opp: oppGreedyAct(s) } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
       RNG = { r, luck: lk }; try { s = solverStep(s, acts); } finally { RNG = null; }
     }
     R.n++; R[s.over || 'none']++; R.turns += s.turn;
@@ -1034,9 +1091,9 @@ function solveResultHTML(res) {
   const head = '運なしで進めた流れ：' + (f.over ? { me: 'こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）');
   const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(curSpecies(m)))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
   const rows = res.line.slice(1).map(x => {
-    const alt = side => x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
+    const alt = side => side === 'me' && x.note.alt ? `<div class="small muted">次点：${esc(actJa(x.from, 'me', x.note.alt))}</div>` : x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
-    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり|状態になった|手持ちに戻/.test(l))
+    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|↑|↓|しかし|まもり|みがわり|状態になった|手持ちに戻/.test(l))
       .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
     return `<tr><td class="small">${esc(x.state.label)}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
       <td class="small">${ev.length ? ev.map(e => `<div>${esc(e)}</div>`).join('') : '<span class="muted">—</span>'}
@@ -1057,11 +1114,11 @@ function solveResultHTML(res) {
 // ボタンから呼ぶ：結果を el に表示
 // 勝率の表示（200戦を少しずつ回し、途中経過を出し続ける）
 const WR_GAMES = 200;
-function winRateHTML(R, running) {
+function winRateHTML(R, running, mode = 'eq', title = '') {
   const pct = k => R.n ? Math.round(R[k] / R.n * 100) : 0;
   const p = R.n ? R.me / R.n : 0, err = R.n ? Math.round(1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0025) / R.n) * 100) : 0;
   const lost = R.opp, causes = Object.entries(R.luckLost).sort((a, b) => b[1] - a[1]).filter(([, v]) => lost && v / lost >= 0.05);
-  return `<div class="wr-head"><span class="wr-label">勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : ''}）</span>
+  return `<div class="wr-head"><span class="wr-label">${title ? esc(title) + '：' : ''}勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : ''}）</span>
       ${running ? `<button type="button" class="wr-stop">ここで止める</button>` : ''}</div>
     <div class="wr-big">こちら <b>${pct('me')}%</b><span class="wr-err">誤差 ±${err}%くらい</span></div>
     <div class="wr-bar"><span class="me" style="width:${pct('me')}%"></span><span class="draw" style="width:${pct('draw') + pct('none')}%"></span><span class="opp" style="width:${pct('opp')}%"></span></div>
@@ -1069,33 +1126,40 @@ function winRateHTML(R, running) {
     ${causes.length ? `<div class="wr-causes"><div class="wr-label">負けた試合で起きていた不運</div>${causes.map(([k, v]) => `<div class="wr-cause"><span>${esc(LUCK_JA[k] || k)}</span><span class="wr-cbar"><span style="width:${Math.round(v / lost * 100)}%"></span></span><b>${Math.round(v / lost * 100)}%</b></div>`).join('')}</div>` : ''}
     ${noteHTML('勝率の計算方法', [
       '命中・急所・ダメージ乱数・まひ・ねむりのターン数・こおり・追加効果・同速をサイコロで決めて、決着まで自動対戦するのを繰り返す',
-      'お互いの手は「運なしで2ターン先まで読んだ最善手」。読み合いの場面は、その割合どおりにくじ引きで選ぶ',
+      ...(mode === 'greedy' ? ['相手の手は毎ターン「打つ確率（推定）」が一番高い技（相手の想定の技の中から）。前のターンに失敗した技（ふいうちの空振り等）は続けて選ばない。倒れたとき以外は交代しない。倒れたら、こちらの技を一番軽く受けられる控えを出す',
+        'こちらの手は、相手の手がわかっている前提で、運なしで先まで読んで一番よくなる手',
+        '相手が読みと違う手を打つと、この勝率より下がることがある（下の「相手が読み合いで最善を返す場合」の勝率と比べる）']
+        : ['お互いの手は「運なしで2ターン先まで読んだ最善手」。読み合いの場面は、その割合どおりにくじ引きで選ぶ']),
       '運を見越した選び方（外れにくい技を選ぶ等）まではしない',
       '時間短縮のため、HPが5%以内しか違わない似た局面は同じ判断を使い回す（読みの深さ「じっくり」でも勝率は2ターン先の読み）',
       '相手の型は「相手の想定」のとおり',
       '誤差＝この試合数だと、本当の勝率がこの幅に入る見込み（95%）。試合数が増えるほど小さくなる',
       '不運の%＝負けた試合のうち、その不運が1回以上起きていた試合の割合（5%未満は省略）'])}`;
 }
-async function runWinRate(box, s0) {
+async function runWinRate(box, s0, mode = 'eq', title = '') {
   if (!box) return;
   let stopped = false;
-  const draw = (R, running) => { box.innerHTML = winRateHTML(R, running); const b = box.querySelector('.wr-stop'); if (b) b.onclick = () => { stopped = true; }; };
+  const draw = (R, running) => { box.innerHTML = winRateHTML(R, running, mode, title); const b = box.querySelector('.wr-stop'); if (b) b.onclick = () => { stopped = true; }; };
   draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} }, true);
   try {
-    const R = await winRate(s0, Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected);
+    const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected, mode);
     if (box.isConnected) draw(R, false);
   } catch (e) { console.error(e); box.innerHTML = `<div class="muted">勝率を計算できませんでした：${esc(e.message)}</div>`; }
 }
 async function runSolver(el, s0, before = null) {
   SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
-  el.innerHTML = `<div class="muted">計算中…（お互いの全行動を${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
+  OPP_MODE = document.querySelector('.opp-mode')?.value || OPP_MODE;
+  const mode = OPP_MODE; GREEDY_CACHE = new Map();
+  el.innerHTML = `<div class="muted">計算中…（${mode === 'greedy' ? '相手は一番打ちそうな技で決め打ち、こちらの全行動を' : 'お互いの全行動を'}${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
   const t0 = performance.now();
   let res;
-  try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }); }
+  try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }, mode); }
   catch (e) { console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
-  el.innerHTML = `<div class="winrate" id="wr-box"></div>` + solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
+  el.innerHTML = (mode === 'greedy' ? `<div class="mode-banner">相手が毎ターン「一番打ちそうな技」を出してくる想定での、こちらの勝ち筋</div>` : '')
+    + `<div class="winrate" id="wr-box"></div>` + (mode === 'greedy' ? `<div class="winrate" id="wr-box2"></div>` : '') + solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
   { const r = el.querySelector('#wr-box'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
-  runWinRate(el.querySelector('#wr-box'), s0);
+  if (mode === 'greedy') runWinRate(el.querySelector('#wr-box'), s0, 'greedy', '相手が決め打ちの場合').then(() => runWinRate(el.querySelector('#wr-box2'), s0, 'eq', '参考：相手が読み合いで最善を返す場合'));
+  else runWinRate(el.querySelector('#wr-box'), s0);
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
     // before＝シミュ途中から読んだ場合、その局面までの履歴と選択を前に付ける
@@ -1864,6 +1928,7 @@ function renderBattle() {
     <div class="modecard ai">
       <div class="mc-title">🧠 この局面から自動で決着まで（勝敗予測）</div>
       <div class="mc-desc">上で選んだ行動とは関係なく、ここからお互いが最善手を選び続けたらどうなるかを計算します。</div>
+      <label class="mc-opt">相手の動き ${oppModeSelect()}</label>
       <label class="mc-opt">読みの深さ ${depthSelect()}</label>
       <button class="primary mc-btn" id="b-solve" type="button">この局面からの勝敗を予測する</button>
     </div></div><div id="b-solve-out"></div>` : ''}
@@ -2141,4 +2206,4 @@ init().catch(e => { document.getElementById('app').innerHTML = `<div class="warn
 // テスト用に内部関数を公開
 // 数字の入力欄は、押したら中身が全選択される（そのまま打てば上書きできる）。全画面共通
 document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('input[type=number]')) setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); });
-window.PCS = { withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
+window.PCS = { oppGreedyAct, greedyNode, withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
