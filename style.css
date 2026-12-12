@@ -297,7 +297,6 @@ table.moves .hpleft{min-width:60px}
 .pick4{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .pick4-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
 .pick4-grid select{width:100%}
-.pick4-close{margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--track);font-size:12px;line-height:1.5}
 
 /* 勝敗予測の流れ：起きたことを「誰の行動の結果か」で色分け・くり返しはまとめる */
 .solve .ev{padding-left:6px;border-left:3px solid transparent;margin:1px 0}
@@ -305,3 +304,21 @@ table.moves .hpleft{min-width:60px}
 .solve .ev-opp{border-left-color:var(--opp)}
 .solve .rep{font-weight:400;font-size:11px;color:var(--muted)}
 .solve tr.reprow td:first-child{color:var(--accent)}
+table.luck{max-width:460px;margin-top:4px}
+table.luck tr:hover{background:none;cursor:default}
+.pick4-rest{margin-top:6px}
+.pick4-rest .chips{margin-top:3px}
+.pick4-rest .chip{font-size:11px;padding:2px 8px}
+.pick4-rest .chip.near{border-color:#eab308;background:rgba(234,179,8,.12)}
+.near-tag{margin-left:4px;font-size:10px;color:#eab308;font-weight:700}
+.pick4-slot{border-radius:6px}
+.pick4-slot.over{outline:2px dashed var(--accent)}
+.pick4-rest .chip[draggable]{cursor:grab}
+.matrix td.even{background:transparent}
+.matrix .mx-v{font-size:14px;font-weight:700}
+.matrix td.good .mx-v{color:#22c55e}
+.matrix td.bad .mx-v{color:#ef4444}
+.matrix td.even .mx-v{color:var(--muted)}
+.matrix .mx-why{font-size:11px}
+.matrix .mx-detail{font-size:10px;color:var(--muted);margin-top:2px}
+.matrix .mx-sum{font-size:13px;white-space:nowrap}

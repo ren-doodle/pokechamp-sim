@@ -682,8 +682,9 @@ function renderSetup() {
   <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k) : '').join('')}</div>` : ''}
   <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
-  <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
-  ${noteHTML('表の見方', ['与＝こちらの一番強い技で、相手HPを何%削れるか', '被＝相手の一番強い技で、こちらが何%削られるか', '速＝どちらが先に動くか（◯＝こちらが先、×＝相手が先、同速もあり。カッコ内は素早さ）', '緑のマス＝こちらが有利（先に倒せる）、赤のマス＝こちらが不利', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
+  <h3 style="margin-top:16px">1対1の有利・不利（だれを選出するかの目安）</h3>
+  <div class="small muted">こちらの${team.filter(Boolean).length + myFree.length}体それぞれが、想定した相手とタイマンで撃ち合ったら勝てるか</div>
+  ${noteHTML('表の見方', ['有利＝お互い一番強い技を撃ち合うと、こちらが先に倒せる。不利＝先に倒される。五分＝同じ発数で同速など', '「こちら2発・相手3発で倒す」＝こちらは2回当てれば倒せて、相手はこちらを倒すのに3回かかる。同じ発数なら素早さが速いほうが勝つ', '小さい字＝それぞれの一番強い技と、1回で削れるHPの割合（こちらの技／相手の技）', '一番右＝有利な相手の数。多いほど選出しやすい', '交代・積み技・状態異常・持ち物の効果（きあいのタスキ等）は入れていないので、あくまで目安', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
   ${matrixHTML(team, setup)}
   ${(() => {
     const ready = setup.myPick.length && setup.opp.length, vs = `${setup.myPick.length || '?'} vs ${setup.opp.length || '?'}`;
@@ -839,21 +840,22 @@ function oppCard(o, i, mine = false) {
     ${pick4HTML(o, u)}`}
   </div>`;
 }
-// 採用率4位の技と10ポイント以内の技（4位も含む）＝「どれを持っている型もほぼ同じくらいいる」境目のグループ
+// 選んでいない技を採用率順に並べる。採用率4位と10ポイント以内の技には「4位と近い」の印を付ける
+// 押すと、選んだ4つの中で採用率が一番低い技と入れ替える
 function pick4CloseHTML(p, u) {
-  const m4 = u.moves[3]; if (!m4 || u.moves.length < 5) return '';
-  const grp = u.moves.slice(3).filter(m => m.pct >= m4.pct - 10);
-  if (grp.length < 2) return '';
-  const inP = grp.filter(m => p.includes(m.name)), outP = grp.filter(m => !p.includes(m.name));
-  if (!inP.length || !outP.length) return '';
-  return `<div class="pick4-close">⚠ ${grp.map(m => `<b>${esc(jaMove(m.name))}</b>（${m.pct}%）`).join('・')}は採用率が近く、どれを持っている型もほぼ同じくらいいます。入れ替えて勝率を比べるのがおすすめ
-    <div class="row" style="gap:6px;margin-top:4px">${inP.flatMap(a => outP.map(b => `<button type="button" class="small o-pick-swap" data-from="${esc(a.name)}" data-to="${esc(b.name)}">${esc(jaMove(a.name))} → ${esc(jaMove(b.name))} に入れ替える</button>`)).join('')}</div></div>`;
+  const rest = u.moves.filter(m => !p.includes(m.name));
+  if (!rest.length) return '';
+  const pct = n => u.moves.find(m => m.name === n)?.pct ?? 0;
+  const picked = p.filter(Boolean), low = picked.length === 4 ? picked.reduce((a, n) => (pct(n) < pct(a) ? n : a), picked[0]) : null;
+  const m4 = u.moves[3]?.pct ?? 0;
+  return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順）${low ? `・押すと${esc(jaMove(low))}と入れ替え。上の欄にドラッグすると、その欄と入れ替え` : '・押すと空いている欄に入る'}</div>
+    <div class="chips">${rest.map(m => { const near = m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">4位と近い</span>' : ''}</button>`; }).join('')}</div></div>`;
 }
 function pick4HTML(o, u) {
   const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
   const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
   return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
-    <div class="pick4-grid">${[0, 1, 2, 3].map(sel).join('')}</div>${pick4CloseHTML(p, u)}
+    <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
     <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button>${on ? '<button type="button" class="small o-pick-clear">おまかせに戻す</button>' : ''}</div></div>`;
 }
 function bindOppCard(setup, i, mine = false) {
@@ -869,24 +871,41 @@ function bindOppCard(setup, i, mine = false) {
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
   root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = ''; o.pick4[k] = v; commit(); });
   const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
-  root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { const k = o.pick4.indexOf(b.dataset.from); if (k >= 0) { o.pick4[k] = b.dataset.to; commit(); } });
+  root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { o.pick4 = o.pick4 || ['', '', '', '']; const k = b.dataset.from ? o.pick4.indexOf(b.dataset.from) : o.pick4.indexOf(''); if (k >= 0) { o.pick4[k] = b.dataset.to; commit(); } });
+  // ドラッグ＆ドロップ：下の技を上の欄に落とすと、その欄の技と入れ替え（パソコン向け。スマホは押して入れ替え）
+  root.querySelectorAll('.o-pick-swap').forEach(b => b.ondragstart = e => { e.dataTransfer.setData('text/plain', b.dataset.to); e.dataTransfer.effectAllowed = 'move'; });
+  root.querySelectorAll('.pick4-slot').forEach(sl => {
+    sl.ondragover = e => { e.preventDefault(); sl.classList.add('over'); };
+    sl.ondragleave = () => sl.classList.remove('over');
+    sl.ondrop = e => { e.preventDefault(); const v = e.dataTransfer.getData('text/plain'); if (!v) return; o.pick4 = o.pick4 || ['', '', '', '']; const dup = o.pick4.indexOf(v); if (dup >= 0) o.pick4[dup] = ''; o.pick4[+sl.dataset.slot] = v; commit(); };
+  });
   const clr = root.querySelector('.o-pick-clear'); if (clr) clr.onclick = () => { o.pick4 = ['', '', '', '']; commit(); };
+}
+// 1対1の有利・不利：お互い一番強い技を撃ち合ったら、どちらが先に倒れるか（何発で倒せるか＋素早さ）
+function duel(st, me, op) {
+  const give = bestHit(st, 'me', me, op), take = bestHit(st, 'opp', op, me);
+  const ms = speedOf(st, 'me', me), os = speedOf(st, 'opp', op);
+  const n = give.pct > 0 ? Math.ceil(100 / give.pct) : Infinity, m = take.pct > 0 ? Math.ceil(100 / take.pct) : Infinity;
+  const first = ms > os ? 'me' : ms < os ? 'opp' : 'tie';
+  let v = n === Infinity && m === Infinity ? 'even' : n < m ? 'good' : n > m ? 'bad' : first === 'me' ? 'good' : first === 'opp' ? 'bad' : 'even';
+  return { give, take, ms, os, n, m, first, v };
 }
 function matrixHTML(team, setup) {
   const mine = [...team.filter(Boolean), ...setup.myPick.filter(p => typeof p === 'object')];
   if (!setup.opp.length || !mine.length) return '<div class="muted small">（相手を選ぶと表示）</div>';
   const st = newState(mine, setup.opp.map(oppAsSet));
-  let h = `<table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br>${esc(jaSpecies(o.species))}</th>`).join('')}</tr>`;
-  st.sides.me.team.forEach((me, i) => {
+  const LBL = { good: '有利', even: '五分', bad: '不利' };
+  const hits = x => x === Infinity ? '倒せない' : `${x}発`;
+  let h = `<table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br>${esc(jaSpecies(o.species))}</th>`).join('')}<th>有利な相手</th></tr>`;
+  st.sides.me.team.forEach(me => {
+    const ds = st.sides.opp.team.map(op => duel(st, me, op)), wins = ds.filter(d => d.v === 'good').length;
     h += `<tr><th style="text-align:left">${spriteHTML(me.set.species, 'small')} ${esc(jaSpecies(me.set.species))}</th>`;
-    st.sides.opp.team.forEach(op => {
-      const give = bestHit(st, 'me', me, op); const take = bestHit(st, 'opp', op, me);
-      const ms = speedOf(st, 'me', me), os = speedOf(st, 'opp', op);
-      const fast = ms > os ? '◯' : ms === os ? '同速' : '×';
-      const cls = give.pct >= 100 && (fast === '◯' || take.pct < 100) ? 'good' : take.pct >= 100 && fast !== '◯' ? 'bad' : '';
-      h += `<td class="${cls}">与 <b>${give.pct}%</b> ${esc(jaMove(give.move))}<br>被 <b>${take.pct}%</b> ${esc(jaMove(take.move))}<br>速 ${fast}（${ms} vs ${os}）</td>`;
+    ds.forEach(d => {
+      h += `<td class="${d.v}"><div class="mx-v">${LBL[d.v]}</div>
+        <div class="mx-why">こちら${hits(d.n)}・相手${hits(d.m)}で倒す／${d.first === 'me' ? 'こちらが先' : d.first === 'opp' ? '相手が先' : '同速'}</div>
+        <div class="mx-detail">${d.give.move ? `${esc(jaMove(d.give.move))} ${d.give.pct}%` : '攻撃技なし'}／${d.take.move ? `${esc(jaMove(d.take.move))} ${d.take.pct}%` : '攻撃技なし'}</div></td>`;
     });
-    h += '</tr>';
+    h += `<td class="mx-sum"><b>${wins}</b>/${ds.length}</td></tr>`;
   });
   return h + '</table>';
 }
@@ -1093,13 +1112,13 @@ function greedyNode(s, depth, memo) {
 // 手の選び方は運なしの読み（深さ depth）で、読み合いの場面は均衡の割合どおりにくじ引きで選ぶ。
 const LUCK_JA = { crit: '急所に当てられた', miss: 'こちらの技が外れた', para: 'まひで動けなかった', flinch: 'ひるまされた', frz: 'こおって動けなかった', status: '追加効果で状態異常にされた', drop: '追加効果で能力を下げられた' };
 async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
-  const R = { n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} };
+  const R = { n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {}, luck: {} };
   const pickBy = (p, L, r) => { let x = r(), k = 0; for (; k < p.length - 1; k++) { x -= p[k]; if (x < 0) break; } return L[k]; };
   // 高速化：読みの結果を全試合で使い回す。HPは5%刻みにまとめて「ほぼ同じ局面」は同じ判断にする（近似）
   let memo = new Map(); const policy = new Map();
   const bucketKey = st => JSON.stringify([st.sides.me.active, st.sides.opp.active, st.sides.me.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.sides.opp.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.field, st.pending, st.megaUsed]);
   for (let g = 0; g < N; g++) {
-    const r = mulberry32(1000 + g), lk = { me: new Set(), opp: new Set() };
+    const r = mulberry32(1000 + g), lk = { me: new Set(), opp: new Set() }, cnt = { me: {}, opp: {} }, ex = { me: {}, opp: {} };
     let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
     for (let step = 0; step < 150 && !s.over; step++) {
       if (memo.size > 300000) memo = new Map();
@@ -1108,10 +1127,14 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
       const pk = bucketKey(s) + (og ? JSON.stringify(og) : ''); let node = policy.get(pk);
       if (!node || (og && JSON.stringify(node.o) !== JSON.stringify(og))) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
       const acts = mode === 'greedy' ? { me: node.best, opp: og } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
-      RNG = { r, luck: lk }; try { s = solverStep(s, acts); } finally { RNG = null; }
+      RNG = { r, luck: lk, cnt, exp: ex }; try { s = solverStep(s, acts); } finally { RNG = null; }
     }
     R.n++; R[s.over || 'none']++; R.turns += s.turn;
     if (s.over === 'opp') for (const t of lk.me) R.luckLost[t] = (R.luckLost[t] || 0) + 1;
+    // こちらに不利な運の回数と、普通に起きる回数（期待値）を全試合で合計（勝ち負け別）
+    const bucket = s.over === 'opp' ? 'lost' : 'all';
+    for (const b of bucket === 'lost' ? ['all', 'lost'] : ['all']) { const T = R.luck[b] || (R.luck[b] = { n: 0, cnt: {}, exp: {} }); T.n++;
+      for (const k in cnt.me) T.cnt[k] = (T.cnt[k] || 0) + cnt.me[k]; for (const k in ex.me) T.exp[k] = (T.exp[k] || 0) + ex.me[k]; }
     if (g % 4 === 3 || g === N - 1) { onProgress?.(R); await new Promise(res => setTimeout(res, 0)); if (isCancelled?.()) break; }
   }
   return R;
@@ -1176,7 +1199,7 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
     <div class="wr-big">こちら <b>${pct('me')}%</b><span class="wr-err">誤差 ±${err}%くらい</span></div>
     <div class="wr-bar"><span class="me" style="width:${pct('me')}%"></span><span class="draw" style="width:${pct('draw') + pct('none')}%"></span><span class="opp" style="width:${pct('opp')}%"></span></div>
     <div class="wr-sub">こちらの勝ち ${R.me}・相手の勝ち ${R.opp}${R.draw ? `・引き分け ${R.draw}` : ''}${R.none ? `・決着せず ${R.none}` : ''}｜平均 ${R.n ? (R.turns / R.n).toFixed(1) : '-'}ターン</div>
-    ${causes.length ? `<div class="wr-causes"><div class="wr-label">負けた試合で起きていた不運</div>${causes.map(([k, v]) => `<div class="wr-cause"><span>${esc(LUCK_JA[k] || k)}</span><span class="wr-cbar"><span style="width:${Math.round(v / lost * 100)}%"></span></span><b>${Math.round(v / lost * 100)}%</b></div>`).join('')}</div>` : ''}
+    ${luckTableHTML(R)}
     ${noteHTML('勝率の計算方法', [
       '命中・急所・ダメージ乱数・まひ・ねむりのターン数・こおり・追加効果・同速をサイコロで決めて、決着まで自動対戦するのを繰り返す',
       ...(mode === 'greedy' ? ['相手の手は毎ターン「打つ確率（推定）」が一番高い技（表に並んでいる技すべてから）。前のターンに失敗した技（ふいうちの空振り等）は続けて選ばない。倒れたとき以外は交代しない。倒れたら、こちらの技を一番軽く受けられる控えを出す',
@@ -1187,13 +1210,28 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
       '時間短縮のため、HPが5%以内しか違わない似た局面は同じ判断を使い回す（読みの深さ「じっくり」でも勝率は2ターン先の読み）',
       '相手の型は「相手の想定」のとおり',
       '誤差＝この試合数だと、本当の勝率がこの幅に入る見込み（95%）。試合数が増えるほど小さくなる',
-      '不運の%＝負けた試合のうち、その不運が1回以上起きていた試合の割合（5%未満は省略）'])}`;
+      '運の回数＝こちらに不利な運が1試合あたり何回起きたか。「普通なら」＝確率どおりなら起きる回数（その試合で受けた攻撃の回数×確率の合計）',
+      '試合が長い（壁・受けの構築など）ほど攻撃を受ける回数が増えるので、急所なども「普通なら」の回数自体が増える',
+      '「多め」＝普通より25%以上多く、0.2回以上多い。負けた試合で多めなら、その運で負けた試合が混ざっている目安'])}`;
+}
+const LUCK_SHORT = { crit: '急所に当てられた', miss: 'こちらの技が外れた', para: 'まひで動けなかった', flinch: 'ひるまされた', frz: 'こおって動けなかった', status: '追加効果で状態異常', drop: '追加効果で能力ダウン' };
+function luckTableHTML(R) {
+  const A = R.luck?.all, L = R.luck?.lost; if (!A || !A.n) return '';
+  const keys = Object.keys(LUCK_SHORT).filter(k => (A.cnt[k] || 0) / A.n >= 0.05 || (A.exp[k] || 0) / A.n >= 0.05);
+  if (!keys.length) return '';
+  const f = x => x.toFixed(1);
+  const cell = (T, k) => { if (!T || !T.n) return '<td class="muted">-</td>'; const c = (T.cnt[k] || 0) / T.n, e = T.exp[k] != null ? T.exp[k] / T.n : null;
+    const many = e != null && c >= e * 1.25 && c - e >= 0.2;
+    return `<td class="num"><b>${f(c)}回</b>${e != null ? `<div class="small muted">普通なら ${f(e)}回</div>` : ''}${many ? '<div class="small ko">多め</div>' : ''}</td>`; };
+  return `<div class="wr-causes"><div class="wr-label">こちらに不利な運（1試合あたりの回数）</div>
+    <table class="moves luck"><tr><th></th><th class="num">全試合（${A.n}）</th><th class="num">負けた試合（${L?.n || 0}）</th></tr>
+    ${keys.map(k => `<tr><td>${esc(LUCK_SHORT[k])}</td>${cell(A, k)}${cell(L, k)}</tr>`).join('')}</table></div>`;
 }
 async function runWinRate(box, s0, mode = 'eq', title = '') {
   if (!box) return;
   let stopped = false;
   const draw = (R, running) => { box.innerHTML = winRateHTML(R, running, mode, title); const b = box.querySelector('.wr-stop'); if (b) b.onclick = () => { stopped = true; }; };
-  draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} }, true);
+  draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {}, luck: {} }, true);
   try {
     const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected, mode);
     if (box.isConnected) draw(R, false);
@@ -1403,7 +1441,9 @@ function canInflict(mon, st, moveId) {
 // ================================================================ 運あり（勝率計算のときだけ。RNG が null なら今までどおり決め打ち）
 let RNG = null; // { r: 0〜1の乱数, luck: { me: Set, opp: Set } 起きた不運の記録 }
 const rnd = () => RNG.r();
-const luck = (side, tag) => { if (RNG) RNG.luck[side].add(tag); };
+// 運の記録：luck＝その試合で1回以上起きたか／cnt＝起きた回数／exp＝起きる見込みの回数（確率の合計＝期待値）
+const luck = (side, tag) => { if (RNG) { RNG.luck[side].add(tag); if (RNG.cnt) RNG.cnt[side][tag] = (RNG.cnt[side][tag] || 0) + 1; } };
+const expect = (side, tag, p) => { if (RNG?.exp && p > 0) RNG.exp[side][tag] = (RNG.exp[side][tag] || 0) + Math.min(1, p); };
 const chanceOf = id => (AUTO.chance || {})[id] || {};
 function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // 命中判定（ノーガード・ふくがん・はりきり・こうかくレンズ・雨のかみなり等・どく持ちのどくどく）
@@ -1421,6 +1461,7 @@ function accuracyHits(s, side, atk, def, id, mv) {
   if (curItem(atk) === 'Wide Lens') acc *= 1.1;
   const stg = Math.max(-6, Math.min(6, (atk.boosts.accuracy || 0) - (def.boosts.evasion || 0)));
   acc *= stg >= 0 ? (3 + stg) / 3 : 3 / (3 - stg);
+  expect(side, 'miss', 1 - Math.min(100, acc) / 100);
   return rnd() * 100 < acc;
 }
 function critRate(atk, id) {
@@ -1437,6 +1478,7 @@ function applySecondaries(s, side, atk, def, id, flags) {
   for (const x of secs) {
     if (x.c >= 100) continue;
     const c = curAbility(atk) === 'Serene Grace' ? x.c * 2 : x.c;
+    if (!blocked && !def.fainted) { if (x.b) expect(foe, 'drop', c / 100); if (x.fl && curAbility(def) !== 'Inner Focus') expect(foe, 'flinch', c / 100); if ((x.st || x.rs) && !def.status) expect(foe, 'status', c / 100); }
     if (rnd() * 100 >= c) continue;
     if (x.sb && !atk.fainted) applyBoosts(s, side, atk, x.sb);
     if (blocked || def.fainted) continue;
@@ -1517,6 +1559,7 @@ function runMove(s, side, moveName, flags) {
     else { s.log.push(`${monName(s, side, atk)}はこおって動けない`); luck(side, 'frz'); return; }
   }
   if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); if (flags.flinchLuck?.[side]) luck(side, 'flinch'); return; }
+  if (RNG && atk.status === 'par') expect(side, 'para', 1 / 8);
   if (RNG && atk.status === 'par' && rnd() < 1 / 8) { s.log.push(`${monName(s, side, atk)}はからだがしびれて動けない`); luck(side, 'para'); return; }
   if (atk.encore > 0 && atk.lastMove && toID(atk.lastMove) !== id) { s.log.push(`  （アンコール中：${jaMove(atk.lastMove)}しか出せない）`); moveName = atk.lastMove; }
   s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}！`);
@@ -1542,6 +1585,7 @@ function runMove(s, side, moveName, flags) {
   let dmg = info.value;
   if (RNG && dmg > 0) {
     let r = info;
+    if (!['Battle Armor', 'Shell Armor'].includes(curAbility(def))) expect(foe, 'crit', critRate(atk, id));
     if (rnd() < critRate(atk, id) && !['Battle Armor', 'Shell Armor'].includes(curAbility(def))) { const ci = damageInfo(s, side, atk, def, moveName, true); if (ci) { r = ci; s.log.push('  急所に当たった！'); luck(foe, 'crit'); } }
     dmg = r.rolls[Math.floor(rnd() * r.rolls.length)];
   }
