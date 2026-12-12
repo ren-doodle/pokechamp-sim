@@ -1412,6 +1412,11 @@ function runMove(s, side, moveName, flags) {
   if (FIRST_TURN_ONLY.has(id) && !flags.firstTurn[side]) { s.log.push(`  しかしうまくきまらなかった（${jaMove(moveName)}は出た最初のターンのみ）`); return; }
   if (id === 'suckerpunch' && !flags.foeAttacking) { s.log.push('  しかしうまくきまらなかった（相手が攻撃技でない）'); return; }
 
+  // かわらわり・サイコファング・レイジングブル：ダメージの前に相手の壁を壊す（効果がない相手には壊せない）
+  if (SCREEN_BREAK.has(id) && typeEff(mv.type, def) > 0) {
+    const fsd = s.sides[foe], gone = SCREEN_KEYS.filter(k => fsd[k] > 0).map(k => SCREEN_JA[k]);
+    if (gone.length) { SCREEN_KEYS.forEach(k => { fsd[k] = 0; }); s.log.push(`  ${foe === 'me' ? 'こちら' : '相手'}の${gone.join('・')}を壊した！`); }
+  }
   const info = damageInfo(s, side, atk, def, moveName);
   if (!info) { s.log.push('  （計算できない技）'); return; }
   let dmg = info.value;
@@ -1494,6 +1499,12 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   }
   if (id === 'stealthrock') { fsd.sr = true; s.log.push('  相手の場にステルスロック'); return; }
   if (id === 'spikes') { fsd.spikes = Math.min(3, fsd.spikes + 1); s.log.push(`  相手の場にまきびし（${fsd.spikes}層）`); return; }
+  if (['reflect', 'lightscreen', 'auroraveil', 'tailwind'].includes(id) && sd[id] > 0) { s.log.push(`  しかし失敗した（${jaMove(mv.name)}はまだ残り${sd[id]}ターン続いている）`); return; }
+  if (id === 'defog') {
+    const gone = SCREEN_KEYS.filter(k => fsd[k] > 0).map(k => SCREEN_JA[k]); SCREEN_KEYS.forEach(k => { fsd[k] = 0; });
+    const hz = ['me', 'opp'].some(x => s.sides[x].sr || s.sides[x].spikes); ['me', 'opp'].forEach(x => { s.sides[x].sr = false; s.sides[x].spikes = 0; });
+    s.log.push(`  ${[gone.length ? `${side === 'me' ? '相手' : 'こちら'}の${gone.join('・')}が消えた` : '', hz ? 'お互いの場のステルスロック・まきびしが消えた' : ''].filter(Boolean).join('／') || '（消すものがなかった）'}`); return;
+  }
   if (['reflect', 'lightscreen'].includes(id)) { sd[id] = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push(`  ${jaMove(mv.name)}を張った`); return; }
   if (id === 'auroraveil') { if (s.field.weather !== 'Snow') { s.log.push('  しかし雪でないので失敗'); return; } sd.auroraveil = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push('  オーロラベールを張った'); return; }
   if (id === 'tailwind') { sd.tailwind = 4; s.log.push('  おいかぜが吹いた（4ターン）'); return; }
@@ -1568,7 +1579,7 @@ function endOfTurn(s) {
     if (mon.taunt > 0) mon.taunt--;
     if (mon.encore > 0) mon.encore--;
   }
-  for (const side of order) for (const k of ['reflect', 'lightscreen', 'auroraveil', 'tailwind']) if (s.sides[side][k] > 0) s.sides[side][k]--;
+  for (const side of order) for (const k of ['reflect', 'lightscreen', 'auroraveil', 'tailwind']) if (s.sides[side][k] > 0 && --s.sides[side][k] === 0) s.log.push(`${side === 'me' ? 'こちら' : '相手'}の${SCREEN_JA[k]}が消えた`);
   if (s.field.trickRoom > 0) s.field.trickRoom--;
   if (s.field.weatherT > 0 && --s.field.weatherT === 0) { s.log.push(`天気（${WEATHER_JA[s.field.weather]}）がおさまった`); s.field.weather = ''; }
   if (s.field.terrainT > 0 && --s.field.terrainT === 0) { s.log.push(`${TERRAIN_JA[s.field.terrain]}が消えた`); s.field.terrain = ''; }
@@ -1625,6 +1636,9 @@ function processExits(s, acts, flags) {
     }
   }
 }
+const SCREEN_KEYS = ['reflect', 'lightscreen', 'auroraveil'];
+const SCREEN_JA = { reflect: 'リフレクター', lightscreen: 'ひかりのかべ', auroraveil: 'オーロラベール', tailwind: 'おいかぜ' };
+const SCREEN_BREAK = new Set(['brickbreak', 'psychicfangs', 'ragingbull']);
 // 場に出た最初のターンしか成功しない技（ねこだまし・であいがしら）
 const FIRST_TURN_ONLY = new Set(['fakeout', 'firstimpression']);
 const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
