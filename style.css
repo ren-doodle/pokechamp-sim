@@ -322,3 +322,14 @@ table.luck tr:hover{background:none;cursor:default}
 .matrix .mx-why{font-size:11px}
 .matrix .mx-detail{font-size:10px;color:var(--muted);margin-top:2px}
 .matrix .mx-sum{font-size:13px;white-space:nowrap}
+
+/* ボックス */
+.boxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px;margin-top:6px}
+.boxcard{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:grab}
+.boxcard.on{outline:2px solid var(--accent)}
+.boxcard .bx-main{flex:1;min-width:0}
+.boxcard .bx-main .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.boxcard .bx-btns{display:flex;flex-direction:column;gap:3px}
+.teamgrid > .card.over{outline:2px dashed var(--accent)}
+.teamgrid.picking > .card{cursor:pointer;outline:2px dashed var(--accent)}
+.boxpick-bar{margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--track);border-left:3px solid var(--accent)}

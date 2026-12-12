@@ -375,8 +375,41 @@ function renderTeam() {
     <div class="row" style="justify-content:space-between"><h2>マイパーティ（${team.filter(Boolean).length}/${RULE.teamSize}体）</h2>
       ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
     ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
-    <div class="grid teamgrid">${team.map((s, i) => teamCard(s, i)).join('')}</div>`;
+    ${BOX_PICK != null ? `<div class="boxpick-bar">ボックスの<b>${esc(jaSpecies(getBox()[BOX_PICK]?.species || ''))}</b>と入れ替えるパーティのポケモンを押してください <button type="button" id="box-cancel" class="small">やめる</button></div>` : ''}
+    <div class="grid teamgrid ${BOX_PICK != null ? 'picking' : ''}">${team.map((s, i) => teamCard(s, i)).join('')}</div>
+    ${boxHTML(team)}`;
   team.forEach((s, i) => bindTeamCard(i));
+  bindBox(team);
+}
+// ================================================================ ボックス（パーティに入れていないポケモンの保管庫）
+let BOX_PICK = null; // ボックスから選んで、パーティの誰と入れ替えるか待っている状態
+function getBox() { const b = load('box', []); return (Array.isArray(b) ? b : []).map(cleanSet).filter(Boolean); }
+function boxHTML(team) {
+  const box = getBox();
+  return `<h3 style="margin-top:18px">ボックス（${box.length}体）</h3>
+    <div class="small muted">パーティに入れていないポケモンの置き場所。「パーティへ」で入れ替え（パソコンはドラッグでも入れ替えできる）</div>
+    <div class="boxgrid">${box.map((b, k) => `<div class="boxcard ${BOX_PICK === k ? 'on' : ''}" draggable="true" data-box="${k}">
+      ${spriteHTML(b.species, 'small')}<div class="bx-main"><b>${esc(jaSpecies(b.species))}</b><div class="small muted">${esc(jaItem(b.item) || 'もちものなし')}・${b.moves.filter(Boolean).map(m => esc(jaMove(m))).join('／')}</div></div>
+      <div class="bx-btns"><button type="button" class="small bx-in">パーティへ</button><button type="button" class="small danger bx-del">削除</button></div></div>`).join('') || '<div class="muted small">まだ空です。パーティのポケモンの「ボックスへ」で移せます</div>'}</div>`;
+}
+function bindBox(team) {
+  const box = getBox();
+  const saveBoth = () => { save('team', team); save('box', box); BOX_PICK = null; renderTeam(); };
+  const swapIn = (k, slot) => { const out = team[slot]; team[slot] = box[k]; if (out) box[k] = out; else box.splice(k, 1); saveBoth(); };
+  document.querySelectorAll('.boxcard').forEach(el => {
+    const k = +el.dataset.box;
+    el.querySelector('.bx-in').onclick = () => { const empty = team.findIndex(x => !x); if (empty >= 0) swapIn(k, empty); else { BOX_PICK = k; renderTeam(); } };
+    el.querySelector('.bx-del').onclick = async () => { if (!await ask(`ボックスの${jaSpecies(box[k].species)}を削除しますか？（元に戻せません）`)) return; box.splice(k, 1); saveBoth(); };
+    el.ondragstart = e => { e.dataTransfer.setData('text/plain', 'box:' + k); };
+  });
+  const cancel = document.getElementById('box-cancel'); if (cancel) cancel.onclick = () => { BOX_PICK = null; renderTeam(); };
+  document.querySelectorAll('.teamgrid > .card').forEach((card, slot) => {
+    if (BOX_PICK != null) card.onclick = e => { e.preventDefault(); e.stopPropagation(); swapIn(BOX_PICK, slot); };
+    card.ondragover = e => { e.preventDefault(); card.classList.add('over'); };
+    card.ondragleave = () => card.classList.remove('over');
+    card.ondrop = e => { e.preventDefault(); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith('box:')) swapIn(+v.slice(4), slot); };
+    const out = card.querySelector('.t-tobox'); if (out) out.onclick = () => { box.push(team[slot]); team[slot] = null; saveBoth(); };
+  });
 }
 // ---- 特化ボタン（能力ポイントと性格をワンタッチで変更）
 const NATURE_BY = { 'atk-spa': 'Adamant', 'spa-atk': 'Modest', 'def-atk': 'Bold', 'def-spa': 'Impish', 'spd-atk': 'Calm', 'spd-spa': 'Careful' };
@@ -438,6 +471,7 @@ function teamCard(s, i) {
       <div>${typesHTML(s.species)} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <div class="grid" style="gap:4px">
         <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">定番の型</button>
+        <button class="t-tobox small" type="button" title="パーティから外してボックスにしまう">ボックスへ</button>
         <button class="t-clear small danger">外す</button></div>
     </div>
     <div class="kv">
@@ -856,7 +890,7 @@ function pick4HTML(o, u) {
   const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
   return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
     <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
-    <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button>${on ? '<button type="button" class="small o-pick-clear">おまかせに戻す</button>' : ''}</div></div>`;
+    <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button></div></div>`;
 }
 function bindOppCard(setup, i, mine = false) {
   const root = document.querySelector(`[data-${mine ? 'mi' : 'oi'}="${i}"]`); const o = mine ? setup.myPick[i] : setup.opp[i];

@@ -2,3 +2,4 @@
 data/update.log
 __pycache__/
 *.pyc
+.ocrtest/
