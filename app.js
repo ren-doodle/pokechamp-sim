@@ -904,6 +904,15 @@ function startBattle(team, setup) { save('battle', { history: [initialState(team
 // 考え方：毎ターン、こちらと相手の全行動の組み合わせ（技4つ＋交代）を総当たりして N ターン先まで読み、
 // 「お互い同時に選ぶ」ゲームとして均衡（相手に読まれても損しない混ぜ方）を求め、一番比重の高い手を採用して1ターン進める。
 // ダメージは選択中の計算モード（中央値／不運）で固定、急所・命中ミス・追加効果は無し＝シミュと同じ前提。
+let OPP_MOVE_LIMIT = 4, TOP_CACHE = new Map();
+function oppTopMoves(s) {
+  const key = solveKey(s); if (TOP_CACHE.has(key)) return TOP_CACHE.get(key);
+  const names = active(s, 'opp').set.moves.filter(Boolean);
+  let r = names;
+  try { const opts = moveOptions(s, 'opp', names); if (opts.length) { const p = useProb(opts); r = opts.map(o => o.name).sort((a, b) => p[b] - p[a]); } } catch { }
+  if (TOP_CACHE.size > 200000) TOP_CACHE = new Map();
+  TOP_CACHE.set(key, r); return r;
+}
 function solverActions(s, side) {
   const sd = s.sides[side];
   const bench = sd.team.map((m, i) => (!m.fainted && i !== sd.active) ? { type: 'switch', to: i } : null).filter(Boolean);
@@ -911,7 +920,9 @@ function solverActions(s, side) {
   const mon = active(s, side);
   const mega = canMega(s, side) && (side === 'me' || mon.set.useMega !== false);
   const used = s.ppUsed?.[side]?.[sd.active] || {};
-  const moves = mon.set.moves.filter(Boolean).slice(0, 4).filter(m => (used[m] || 0) < movePP(m));
+  // 相手の想定は採用率の高い技が10個前後並ぶ。読みに入れるのは、その局面で「打つ確率（推定）」が高い上位4つ（こちらは登録した4つ）
+  const moves = side === 'opp' && !mon.set.fixed ? oppTopMoves(s).filter(m => (used[m] || 0) < movePP(m)).slice(0, OPP_MOVE_LIMIT)
+    : mon.set.moves.filter(Boolean).slice(0, 4).filter(m => (used[m] || 0) < movePP(m));
   if (!moves.length) moves.push('Struggle');   // PP切れ：わるあがき
   return [...moves.flatMap(m => isPivotMove(m) && bench.length ? bench.map(b => ({ type: 'move', move: m, mega, pivotTo: b.to })) : [{ type: 'move', move: m, mega }]), ...bench];
 }
@@ -1062,9 +1073,11 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
     let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
     for (let step = 0; step < 150 && !s.over; step++) {
       if (memo.size > 300000) memo = new Map();
-      const pk = bucketKey(s); let node = policy.get(pk);
-      if (!node) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
-      const acts = mode === 'greedy' ? { me: node.best, opp: oppGreedyAct(s) } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
+      // 決め打ちモード：相手の手は前のターンの失敗にも左右されるので、相手の手ごとに分けて使い回す
+      const og = mode === 'greedy' ? oppGreedyAct(s) : null;
+      const pk = bucketKey(s) + (og ? JSON.stringify(og) : ''); let node = policy.get(pk);
+      if (!node || (og && JSON.stringify(node.o) !== JSON.stringify(og))) { node = mode === 'greedy' ? greedyNode(s, depth, memo) : solveNode(s, depth, memo); policy.set(pk, node); }
+      const acts = mode === 'greedy' ? { me: node.best, opp: og } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
       RNG = { r, luck: lk }; try { s = solverStep(s, acts); } finally { RNG = null; }
     }
     R.n++; R[s.over || 'none']++; R.turns += s.turn;
@@ -1126,7 +1139,7 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
     ${causes.length ? `<div class="wr-causes"><div class="wr-label">負けた試合で起きていた不運</div>${causes.map(([k, v]) => `<div class="wr-cause"><span>${esc(LUCK_JA[k] || k)}</span><span class="wr-cbar"><span style="width:${Math.round(v / lost * 100)}%"></span></span><b>${Math.round(v / lost * 100)}%</b></div>`).join('')}</div>` : ''}
     ${noteHTML('勝率の計算方法', [
       '命中・急所・ダメージ乱数・まひ・ねむりのターン数・こおり・追加効果・同速をサイコロで決めて、決着まで自動対戦するのを繰り返す',
-      ...(mode === 'greedy' ? ['相手の手は毎ターン「打つ確率（推定）」が一番高い技（相手の想定の技の中から）。前のターンに失敗した技（ふいうちの空振り等）は続けて選ばない。倒れたとき以外は交代しない。倒れたら、こちらの技を一番軽く受けられる控えを出す',
+      ...(mode === 'greedy' ? ['相手の手は毎ターン「打つ確率（推定）」が一番高い技（表に並んでいる技すべてから）。前のターンに失敗した技（ふいうちの空振り等）は続けて選ばない。倒れたとき以外は交代しない。倒れたら、こちらの技を一番軽く受けられる控えを出す',
         'こちらの手は、相手の手がわかっている前提で、運なしで先まで読んで一番よくなる手',
         '相手が読みと違う手を打つと、この勝率より下がることがある（下の「相手が読み合いで最善を返す場合」の勝率と比べる）']
         : ['お互いの手は「運なしで2ターン先まで読んだ最善手」。読み合いの場面は、その割合どおりにくじ引きで選ぶ']),
@@ -2206,4 +2219,4 @@ init().catch(e => { document.getElementById('app').innerHTML = `<div class="warn
 // テスト用に内部関数を公開
 // 数字の入力欄は、押したら中身が全選択される（そのまま打てば上書きできる）。全画面共通
 document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('input[type=number]')) setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); });
-window.PCS = { oppGreedyAct, greedyNode, withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
+window.PCS = { mulberry32, setRng: x => { RNG = x; }, setOppLimit: n => { OPP_MOVE_LIMIT = n; }, oppGreedyAct, greedyNode, withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
