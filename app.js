@@ -782,6 +782,12 @@ function fillComplement(opp, k) {
     const st = oppDefaultSet(pick.n); st.pickWhy = pick.why.length ? pick.why.join('／') : '使用率が高い'; opp.push(st);
   }
 }
+// 選出画面で相手の技を4つに決めていれば、その4つだけを持つ型にする（決めていなければ採用率TOP10を全部候補に）
+function oppAsSet(o) {
+  const c = clone(o), four = (o.pick4 || []).filter(Boolean);
+  if (four.length) { c.moves = four; c.fixed = true; }
+  return c;
+}
 function oppDefaultSet(name) {
   const s = usageSet(name);
   s.moves = (usageById[toID(name)]?.moves || []).map(m => m.name); // 相手は技TOP10を全部候補として持つ
@@ -827,8 +833,15 @@ function oppCard(o, i, mine = false) {
     <div class="small">実数値 ${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : '-'}</div>
     ${mine ? `${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（対戦画面で選ぶ）</div>` : ''}
     <div class="small muted">技候補（採用率順・対戦画面で全部選べる）：${u.moves.map(m => `${esc(jaMove(m.name))}${m.pct}%`).join('、')}</div>` : `${mega ? `<label class="small"><input type="checkbox" class="o-mega" ${o.useMega ? 'checked' : ''}> メガシンカしてくる想定（${esc(jaSpecies(mega))}）</label>` : ''}
-    <div class="small muted">技候補（採用率順）：${u.moves.map(m => `${esc(jaMove(m.name))}${m.pct}%`).join('、')}</div>`}
+    ${pick4HTML(o, u)}`}
   </div>`;
+}
+function pick4HTML(o, u) {
+  const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
+  const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
+  return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
+    <div class="pick4-grid">${[0, 1, 2, 3].map(sel).join('')}</div>
+    <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button>${on ? '<button type="button" class="small o-pick-clear">おまかせに戻す</button>' : ''}</div></div>`;
 }
 function bindOppCard(setup, i, mine = false) {
   const root = document.querySelector(`[data-${mine ? 'mi' : 'oi'}="${i}"]`); const o = mine ? setup.myPick[i] : setup.opp[i];
@@ -841,11 +854,14 @@ function bindOppCard(setup, i, mine = false) {
   root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
   bindPresets(root, o, () => { o.spreadIdx = -1; commit(); });
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
+  root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = ''; o.pick4[k] = v; commit(); });
+  const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
+  const clr = root.querySelector('.o-pick-clear'); if (clr) clr.onclick = () => { o.pick4 = ['', '', '', '']; commit(); };
 }
 function matrixHTML(team, setup) {
   const mine = [...team.filter(Boolean), ...setup.myPick.filter(p => typeof p === 'object')];
   if (!setup.opp.length || !mine.length) return '<div class="muted small">（相手を選ぶと表示）</div>';
-  const st = newState(mine, setup.opp.map(o => ({ ...o })));
+  const st = newState(mine, setup.opp.map(oppAsSet));
   let h = `<table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br>${esc(jaSpecies(o.species))}</th>`).join('')}</tr>`;
   st.sides.me.team.forEach((me, i) => {
     h += `<tr><th style="text-align:left">${spriteHTML(me.set.species, 'small')} ${esc(jaSpecies(me.set.species))}</th>`;
@@ -892,7 +908,7 @@ function newState(myTeam, oppTeam) {
 }
 function initialState(team, setup) {
   const my = setup.myPick.map(p => typeof p === 'object' ? { ...clone(p), fixed: false } : { ...clone(team[p]), fixed: true });
-  const opp = setup.opp.map(o => clone(o));
+  const opp = setup.opp.map(oppAsSet);
   const s = newState(my, opp);
   s.log.push(`バトル開始！ ${jaSpecies(my[0].species)} vs ${jaSpecies(opp[0].species)}`);
   onEntry(s, 'me'); onEntry(s, 'opp');
@@ -2152,8 +2168,9 @@ function actionsHTML(s0, plan) {
       const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
       let opts = dm.names.map(n => byName[n]).filter(Boolean);
       // 相手側：使ってくる確率（推定）の高い順に並べる
-      const prob = side === 'opp' ? useProb(opts) : null;
-      if (prob) opts = [...opts].sort((a, b) => prob[b.name] - prob[a.name]);
+      const fixedOwn = mon.set.fixed ? opts.slice(0, Math.max(0, dm.splitAt)) : null;
+      const prob = side === 'opp' ? useProb(fixedOwn || opts) : null;
+      if (prob) { opts.forEach(o => { if (prob[o.name] == null) prob[o.name] = 0; }); const own = fixedOwn || opts; opts = [...[...own].sort((a, b) => prob[b.name] - prob[a.name]), ...opts.filter(o => !own.includes(o))]; }
       h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうか（判断の点数）を掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
         + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率（推定）' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
       opts.forEach((o, k) => {
@@ -2164,8 +2181,8 @@ function actionsHTML(s0, plan) {
           return hpLeftHTML(foe.hp, foe.maxHP, i.min, i.max, i.value) + (i.note ? `<span class="small"> ${esc(i.note)}</span>` : '');
         })();
         const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
-        if (!prob && dm.splitAt > 0 && k === 0) h += `<tr class="sep own"><td colspan="6">マイパーティで登録した技</td></tr>`;
-        if (!prob && k === dm.splitAt && k < opts.length) h += `<tr class="sep other"><td colspan="6">登録していない技<span class="small muted">（採用率順・試しに選ぶ用）</span></td></tr>`;
+        if (mon.set.fixed && dm.splitAt > 0 && k === 0) h += `<tr class="sep own ${side}"><td colspan="6">${side === 'me' ? 'マイパーティで登録した技' : '相手の技（選出画面で決めた4つ）'}</td></tr>`;
+        if (mon.set.fixed && k === dm.splitAt && k < opts.length) h += `<tr class="sep other"><td colspan="6">${side === 'me' ? '登録していない技' : '決めた4つ以外の技'}<span class="small muted">（採用率順・試しに選ぶ用）</span></td></tr>`;
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>

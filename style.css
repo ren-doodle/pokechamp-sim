@@ -152,6 +152,7 @@ table.moves td.num{text-align:right;white-space:nowrap}
 .moves tr.sep td{padding:10px 6px 4px;border-bottom:1px solid var(--line);font-weight:700;font-size:12px}
 .moves tr.sep:hover{background:none;cursor:default}
 .moves tr.sep.own td{color:var(--me);border-left:3px solid var(--me)}
+.moves tr.sep.own.opp td{color:var(--opp);border-left-color:var(--opp)}
 .moves tr.sep.other td{color:var(--muted);border-left:3px solid var(--line);padding-top:16px}
 .moves tr.extra{opacity:.6}
 
@@ -292,3 +293,7 @@ table.moves .hpleft{min-width:60px}
 .mode-banner{margin:8px 0;padding:6px 10px;border-left:3px solid var(--opp);background:var(--track);border-radius:4px;font-size:13px;font-weight:700}
 #wr-box2{margin-top:8px;opacity:.85}
 .mc-opt select{max-width:100%}
+
+.pick4{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.pick4-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
+.pick4-grid select{width:100%}
