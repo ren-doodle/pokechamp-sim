@@ -674,8 +674,8 @@ function renderSetup() {
       <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
     </div>
   </div>
-  ${myFree.length ? `<h3 style="margin-top:16px">こちらの型（一覧から選んだポケモン・初期値は最多の型）</h3>
-  <div class="grid teamgrid">${myFree.map(x => oppCard(x.p, x.k, true)).join('')}</div>` : ''}
+  ${setup.myPick.length ? `<h3 style="margin-top:16px">こちらの選出の型（並び順＝出す順）</h3>
+  <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k) : '').join('')}</div>` : ''}
   <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
   <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
@@ -725,6 +725,7 @@ function renderSetup() {
   }
   setup.opp.forEach((o, i) => bindOppCard(setup, i));
   myFree.forEach(x => bindOppCard(setup, x.k, true));
+  app.querySelectorAll('.go-team').forEach(b => b.onclick = () => go('team'));
   app.querySelector('#s-rand').onclick = () => {
     const n = setup.opp.length;
     if (!n || n >= RULE.pickSize) setup.opp = randomPicks(RULE.pickSize);
@@ -782,6 +783,25 @@ function oppDefaultSet(name) {
   s.useMega = !!megaForm(s);
   s.spreadIdx = 0;
   return s;
+}
+// マイパーティから選んだポケモンの型（見るだけ。変更はマイパーティ画面で）
+function partyPickCard(s, k) {
+  const st = statsOf(s), mega = megaForm(s), stM = mega ? statsOf(s, true) : null;
+  const line = x => STATS.map(q => `${STAT_S[q]}${x?.[q] ?? '-'}`).join(' ');
+  return `<div class="card mine">
+    <div class="head">${spriteHTML(s.species)}<div style="flex:1"><b>${k + 1}番目${k === 0 ? '（先発）' : ''} ${esc(jaSpecies(s.species))}</b>
+      <div>${typesHTML(s.species)} <span class="pill">マイパーティ</span></div></div>
+      <button type="button" class="small go-team" title="マイパーティ画面で編集">編集</button></div>
+    <div class="kv">
+      <label>特性</label><div>${esc(jaAbility(s.ability))}</div>
+      <label>持ち物</label><div>${esc(s.item ? jaItem(s.item) : 'なし')}</div>
+      <label>性格</label><div>${esc(jaNature(s.nature))}</div>
+      <label>能力P</label><div>${line(s.sp)}</div>
+    </div>
+    <div class="small"><b>実数値</b> ${line(st)}</div>
+    ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
+    <div class="small" style="margin-top:4px"><b>技</b> ${s.moves.filter(Boolean).map(m => esc(jaMove(m))).join('・') || '（未登録）'}</div>
+  </div>`;
 }
 function oppCard(o, i, mine = false) {
   const u = usageById[toID(o.species)] || { abilities: [], items: [], natures: [], spreads: [], moves: [] };
