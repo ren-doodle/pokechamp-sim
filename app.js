@@ -587,20 +587,19 @@ function renderCalc() {
   <div class="panel" id="c-result" style="margin-top:12px;scroll-margin-top:90px">
     <div class="row" style="justify-content:space-between"><h3>${esc(jaSpecies(calcSpecies(c.atk)))} → ${esc(defName)}（HP ${rows[0]?.r.curHP ?? '-'}/${rows[0]?.r.maxHP ?? '-'}）</h3>
       <div class="row" style="gap:6px"><input id="c-addmove" placeholder="技を追加（クリックで候補）" style="width:220px"></div></div>
-    <table class="moves calcres"><tr><th>技</th><th>採用率など</th><th class="num">威力</th><th>${esc(defName)}へのダメージ</th><th class="num">確定数</th><th class="num">ダメージ量</th></tr>
+    <table class="moves calcres"><tr><th>技</th><th>採用率など</th><th class="num">威力</th><th>${esc(defName)}の残りHP</th><th class="num">確定数</th><th class="num">ダメージ量</th></tr>
     ${rows.map(({ n, tag, r }) => {
       const lo = r.min / r.maxHP * 100, hi = r.max / r.maxHP * 100;
       const ko = koText(r.rolls, r.curHP, r.sash);
       return `<tr title="${esc(r.desc)}"><td>${typeTag(r.move.type)}${esc(jaMove(n))}${r.move.priority ? `<span class="pill">優先${r.move.priority > 0 ? '+' : ''}${r.move.priority}</span>` : ''}</td>
         <td class="small muted">${esc(tag)}${c.extra.includes(n) ? ` <a href="#" data-rm="${esc(n)}">×</a>` : ''}</td>
         <td class="num">${r.move.bp || '-'}</td>
-        <td><div class="dmgbar me"><i style="left:${Math.min(lo, 100)}%;width:${Math.max(0, Math.min(hi, 100) - Math.min(lo, 100))}%;"></i><b style="left:0;width:${Math.min(lo, 100)}%;opacity:.55"></b></div>
-          <span class="small"><b>${Math.round(lo * 10) / 10}〜${Math.round(hi * 10) / 10}%</b></span></td>
+        <td>${hpLeftHTML(r.curHP, r.maxHP, r.min, r.max)}</td>
         <td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td>
         <td class="num small muted">${r.min}〜${r.max}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="muted">攻撃技がありません</td></tr>'}
     </table>
-    ${noteHTML('計算について', ['ダメージは乱数16段階すべてで計算', '確定数は残りHPに対して（きあいのタスキはHP満タンのときだけ考慮）', '行にカーソルを合わせると計算の内訳（英語）が出る'])}
+    ${noteHTML('計算について', ['残りHP＝その技を受けたあとに防御側のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', 'ダメージは乱数16段階すべてで計算', '確定数は残りHPに対して（きあいのタスキはHP満タンのときだけ考慮）', '行にカーソルを合わせると計算の内訳（英語）が出る'])}
   </div>`;
 
   const commit = () => { save('calc', c); renderCalc(); };
@@ -1639,6 +1638,16 @@ function processExits(s, acts, flags) {
 const SCREEN_KEYS = ['reflect', 'lightscreen', 'auroraveil'];
 const SCREEN_JA = { reflect: 'リフレクター', lightscreen: 'ひかりのかべ', auroraveil: 'オーロラベール', tailwind: 'おいかぜ' };
 const SCREEN_BREAK = new Set(['brickbreak', 'psychicfangs', 'ragingbull']);
+// ダメージを「受けたあとの残りHP」で見せるバー（濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分、灰色＝削られる分）
+function hpLeftHTML(curHP, maxHP, minD, maxD, midD) {
+  const pc = x => Math.max(0, Math.min(100, x / maxHP * 100)), r1 = x => Math.round(x * 10) / 10;
+  const remHi = pc(curHP - minD), remLo = pc(curHP - maxD), remMid = midD == null ? null : pc(curHP - midD);
+  const ref = remMid ?? (remLo + remHi) / 2, col = ref > 50 ? 'var(--hp-hi)' : ref > 20 ? 'var(--hp-mid)' : 'var(--hp-lo)';
+  const txt = remHi <= 0 ? '<b class="ko">倒せる</b>' : remLo <= 0 ? `残り <b>0〜${r1(remHi)}%</b> <span class="ko">乱数で倒せる</span>`
+    : `残り <b>${remMid != null ? r1(remMid) + '%' : `${r1(remLo)}〜${r1(remHi)}%`}</b>${remMid != null ? `（${r1(remLo)}〜${r1(remHi)}%）` : ''}`;
+  return `<div class="hpleft"><i style="width:${remLo}%;background:${col}"></i><i style="width:${remHi - remLo}%;background:${col};opacity:.4"></i></div>
+    <div class="small">${txt}</div><div class="small muted">ダメージ ${r1(minD / maxHP * 100)}〜${r1(maxD / maxHP * 100)}%</div>`;
+}
 // 場に出た最初のターンしか成功しない技（ねこだまし・であいがしら）
 const FIRST_TURN_ONLY = new Set(['fakeout', 'firstimpression']);
 const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
@@ -2054,15 +2063,14 @@ function actionsHTML(s0, plan) {
       const dm = displayMoves(s, side);
       const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
       const opts = dm.names.map(n => byName[n]).filter(Boolean);
-      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
-        + `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}へ</th><th class="num">確定数</th><th>判断</th></tr>`;
+      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
+        + `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;
         const i = o.info;
         const dmgCell = !i ? '-' : i.status ? `<span class="muted">変化技</span>` : (() => {
           const lo = i.min / foe.maxHP * 100, hi = i.max / foe.maxHP * 100, v = i.value / foe.maxHP * 100;
-          return `<div class="dmgbar ${side}"><i style="left:${Math.min(lo, 100)}%;width:${Math.max(0, Math.min(hi, 100) - Math.min(lo, 100))}%;"></i><b style="left:0;width:${Math.min(v, 100)}%;opacity:.55"></b></div>
-            <span class="small"><b>${Math.round(v * 10) / 10}%</b>（${Math.round(lo * 10) / 10}〜${Math.round(hi * 10) / 10}%）${i.note ? ' ' + i.note : ''}</span>`;
+          return hpLeftHTML(foe.hp, foe.maxHP, i.min, i.max, i.value) + (i.note ? `<span class="small"> ${esc(i.note)}</span>` : '');
         })();
         const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
         if (k === dm.splitAt && k < opts.length) h += `<tr class="sep"><td></td><td colspan="5" class="small muted">▼ 登録していない技（使用率順・試し用）</td></tr>`;

@@ -279,3 +279,9 @@ a{color:var(--link,#93c5fd)}
 .wr-cause b{text-align:right}
 .pivotsel{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:8px}
 .pivotsel select{min-width:160px}
+
+/* 受けたあとの残りHPバー */
+:root{--hp-hi:#22c55e;--hp-mid:#eab308;--hp-lo:#ef4444}
+.hpleft{display:flex;height:8px;background:var(--track);border-radius:4px;min-width:80px;overflow:hidden}
+.hpleft>i{display:block;height:100%}
+table.moves .hpleft{min-width:60px}
