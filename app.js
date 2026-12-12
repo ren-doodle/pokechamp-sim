@@ -2086,7 +2086,8 @@ function actionsHTML(s0, plan) {
           return hpLeftHTML(foe.hp, foe.maxHP, i.min, i.max, i.value) + (i.note ? `<span class="small"> ${esc(i.note)}</span>` : '');
         })();
         const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
-        if (!prob && k === dm.splitAt && k < opts.length) h += `<tr class="sep"><td></td><td colspan="5" class="small muted">▼ 登録していない技（使用率順・試し用）</td></tr>`;
+        if (!prob && dm.splitAt > 0 && k === 0) h += `<tr class="sep own"><td colspan="6">マイパーティで登録した技</td></tr>`;
+        if (!prob && k === dm.splitAt && k < opts.length) h += `<tr class="sep other"><td colspan="6">登録していない技<span class="small muted">（採用率順・試しに選ぶ用）</span></td></tr>`;
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>

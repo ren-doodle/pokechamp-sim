@@ -149,8 +149,11 @@ table.moves td.num{text-align:right;white-space:nowrap}
 .card.mine{border-left:3px solid var(--me)}
 .kv select{min-width:0;width:100%}
 .movegrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
-.moves tr.sep td{padding-top:8px;border-bottom:1px dashed var(--line)}
-.moves tr.extra{opacity:.85}
+.moves tr.sep td{padding:10px 6px 4px;border-bottom:1px solid var(--line);font-weight:700;font-size:12px}
+.moves tr.sep:hover{background:none;cursor:default}
+.moves tr.sep.own td{color:var(--me);border-left:3px solid var(--me)}
+.moves tr.sep.other td{color:var(--muted);border-left:3px solid var(--line);padding-top:16px}
+.moves tr.extra{opacity:.6}
 
 /* =========================================================== テーマ切り替え */
 a{color:var(--link,#93c5fd)}
