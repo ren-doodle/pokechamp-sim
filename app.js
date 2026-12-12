@@ -1089,16 +1089,11 @@ function renderSetup() {
   myFree.forEach(x => bindOppCard(setup, x.k, true));
   app.querySelectorAll('.go-team').forEach(b => b.onclick = () => go('team'));
   // こちらの3体：技をその場で変える（マイパーティに保存）
-  app.querySelectorAll('.card[data-ti]').forEach(card => card.querySelectorAll('.pp-move').forEach(inp => {
-    inp.dataset.allowEmpty = 1;
-    const ti = +card.dataset.ti, sp = getTeam()[ti]?.species;
-    attachCombo(inp, () => moveOptionsFor(sp), n => {
-      const team = getTeam(), m = team[ti]; if (!m) return;
-      const j = +inp.dataset.j, dup = n ? m.moves.findIndex((x, k) => k !== j && x === n) : -1;
-      if (dup >= 0) m.moves[dup] = m.moves[j]; // 同じ技が別の欄にあれば入れ替え
-      m.moves[j] = n; save('team', team); renderSetup();
-    });
-  }));
+  app.querySelectorAll('.card[data-ti]').forEach(card => {
+    const ti = +card.dataset.ti, team = getTeam(), m = team[ti]; if (!m) return;
+    const a = [0, 1, 2, 3].map(k => m.moves[k] || '');
+    bindPick4(card, usageById[toID(m.species)], () => a, () => { m.moves = a; save('team', team); renderSetup(); });
+  });
   app.querySelector('#s-rand').onclick = () => {
     const n = setup.opp.length;
     if (!n || n >= RULE.pickSize) setup.opp = randomPicks(RULE.pickSize);
@@ -1182,8 +1177,7 @@ function partyPickCard(s, k, ti) {
     </div>
     <div class="small"><b>実数値</b> ${line(st)}</div>
     ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
-    <div class="small" style="margin-top:6px"><b>技</b> <span class="muted">（変えるとマイパーティにも保存）</span></div>
-    <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="pp-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}">`).join('')}</div>
+    ${pick4HTML(s, usageById[toID(s.species)] || { moves: [] }, s.species)}
   </div>`;
 }
 function oppCard(o, i, mine = false) {
@@ -1219,12 +1213,15 @@ function pick4CloseHTML(p, u) {
   return `<div class="pick4-rest"><div class="small muted">ほかの技（採用率順・押すと入れ替え）</div>
     <div class="chips">${rest.map(m => { const near = p.filter(Boolean).length === 4 && m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">採用率が近い</span>' : ''}</button>`; }).join('')}</div></div>`;
 }
-function pick4HTML(o, u) {
-  const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
-  const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
-  return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
+function pick4HTML(o, u, mineSpecies = null) {
+  const p = mineSpecies ? [0, 1, 2, 3].map(k => o.moves[k] || '') : o.pick4 || ['', '', '', ''], on = p.some(Boolean);
+  // マイパーティ：採用率に無い技（覚える技すべて）も選べるように
+  const used = new Set(u.moves.map(m => m.name));
+  const others = mineSpecies ? (learnable(mineSpecies) || ALL_MOVES).filter(n => !used.has(n)).sort((a, b) => jaMove(a).localeCompare(jaMove(b), 'ja')) : [];
+  const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${others.length ? `<optgroup label="ほかの覚える技">${others.map(n => `<option value="${esc(n)}" ${p[k] === n ? 'selected' : ''}>${esc(jaMove(n))}</option>`).join('')}</optgroup>` : p[k] && !used.has(p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
+  return `<div class="pick4"><div class="pick4-head">${mineSpecies ? '<b>技</b> <span class="small muted">変えるとマイパーティにも保存</span>' : `<b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span>`}</div>
     <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
-    ${[0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
+    ${mineSpecies || [0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
     ${noteHTML('技の選び方', ['「採用率が近い」＝4番目に多い技と採用率の差が10ポイント以内。どちらを持っている型もほぼ同じくらいいるので、入れ替えて勝率を比べるのがおすすめ', '下の「ほかの技」を押すと、選んだ中で一番採用率の低い技と入れ替わる（空いている欄があればそこに入る）', 'パソコンでは、下の技を上の欄にドラッグして入れ替えもできる'])}</div>`;
 }
 function bindOppCard(setup, i, mine = false) {
@@ -1238,17 +1235,20 @@ function bindOppCard(setup, i, mine = false) {
   root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0 || !u?.spreads?.[v]) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
   bindPresets(root, o, () => { o.spreadIdx = -1; commit(); });
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
-  root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = o.pick4[k]; o.pick4[k] = v; commit(); });
+  bindPick4(root, u, () => (o.pick4 = o.pick4 || ['', '', '', '']), commit);
   const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
-  root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { o.pick4 = o.pick4 || ['', '', '', '']; const k = b.dataset.from ? o.pick4.indexOf(b.dataset.from) : o.pick4.indexOf(''); if (k >= 0) { o.pick4[k] = b.dataset.to; commit(); } });
+}
+// 技4つの選択欄（相手の想定・マイパーティ共通）。arr() は書き換える配列、commit() で保存
+function bindPick4(root, u, arr, commit) {
+  root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { const a = arr(); const v = sel.value, k = +sel.dataset.k; const dup = a.indexOf(v); if (v && dup >= 0 && dup !== k) a[dup] = a[k]; a[k] = v; commit(); });
+  root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { const a = arr(); const k = b.dataset.from ? a.indexOf(b.dataset.from) : a.indexOf(''); if (k >= 0) { a[k] = b.dataset.to; commit(); } });
   // ドラッグ＆ドロップ：下の技を上の欄に落とすと、その欄の技と入れ替え（パソコン向け。スマホは押して入れ替え）
   root.querySelectorAll('.o-pick-swap').forEach(b => b.ondragstart = e => { e.dataTransfer.setData('text/plain', b.dataset.to); e.dataTransfer.effectAllowed = 'move'; });
   root.querySelectorAll('.pick4-slot').forEach(sl => {
     sl.ondragover = e => { e.preventDefault(); sl.classList.add('over'); };
     sl.ondragleave = () => sl.classList.remove('over');
-    sl.ondrop = e => { e.preventDefault(); sl.classList.remove('over'); const v = e.dataTransfer.getData('text/plain'); if (!v || !(u?.moves || []).some(m => m.name === v)) return; o.pick4 = o.pick4 || ['', '', '', '']; const k = +sl.dataset.slot, dup = o.pick4.indexOf(v); if (dup >= 0) o.pick4[dup] = o.pick4[k]; o.pick4[k] = v; commit(); };
+    sl.ondrop = e => { e.preventDefault(); sl.classList.remove('over'); const v = e.dataTransfer.getData('text/plain'); if (!v || !(u?.moves || []).some(m => m.name === v)) return; const a = arr(); const k = +sl.dataset.slot, dup = a.indexOf(v); if (dup >= 0) a[dup] = a[k]; a[k] = v; commit(); };
   });
-  const clr = root.querySelector('.o-pick-clear'); if (clr) clr.onclick = () => { o.pick4 = ['', '', '', '']; commit(); };
 }
 // 1対1の有利・不利：お互い一番強い技を撃ち合ったら、どちらが先に倒れるか（何発で倒せるか＋素早さ）
 function duel(st, me, op) {
