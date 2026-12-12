@@ -592,7 +592,7 @@ function renderCalc() {
         <td class="num small muted">${r.min}〜${r.max}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="muted">攻撃技がありません</td></tr>'}
     </table>
-    <div class="small muted" style="margin-top:6px">16段階の乱数すべてで計算。確定数は残りHPに対して（きあいのタスキはHP満タン時のみ考慮）。行にカーソルを合わせると計算の内訳（英語）が出ます。</div>
+    ${noteHTML('計算について', ['ダメージは乱数16段階すべてで計算', '確定数は残りHPに対して（きあいのタスキはHP満タンのときだけ考慮）', '行にカーソルを合わせると計算の内訳（英語）が出る'])}
   </div>`;
 
   const commit = () => { save('calc', c); renderCalc(); };
@@ -672,7 +672,7 @@ function renderSetup() {
   <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
   <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
-  <div class="muted small">「与」＝こちらの最大打点（${modeLabel()}の値・相手HPに対する%）、「被」＝相手の技で受ける最大ダメージ、「速」＝どちらが先に動くか（素早さ実数値）。メガシンカは考慮しない素の状態</div>
+  ${noteHTML('表の見方', ['与＝こちらの一番強い技で、相手HPを何%削れるか', '被＝相手の一番強い技で、こちらが何%削られるか', '速＝どちらが先に動くか（◯＝こちらが先、×＝相手が先、同速もあり。カッコ内は素早さ）', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
   ${matrixHTML(team, setup)}
   ${(() => {
     const ready = setup.myPick.length && setup.opp.length, vs = `${setup.myPick.length || '?'} vs ${setup.opp.length || '?'}`;
@@ -959,6 +959,8 @@ async function solveGame(s0, depth, onProgress) {
   }
   return { line, final: s };
 }
+// 補足説明は畳んでおき、見たい人だけ開く
+const noteHTML = (title, items) => `<details class="note"><summary>ⓘ ${esc(title)}</summary><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
 function solveResultHTML(res) {
   const f = res.final;
   const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
@@ -974,9 +976,13 @@ function solveResultHTML(res) {
   }).join('');
   return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
     <table class="moves solve"><tr><th>手順</th><th>こちらの行動</th><th>相手の行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
-    <div class="small muted">残りHP：太字＝場に出ているポケモン、×＝ひんし</div>
-    <div class="small muted" style="margin-top:6px">前提：${esc(modeLabel())}・急所／命中ミス／追加効果なし・同速はこちら先攻・相手の型は想定どおり・PPはチャンピオンズの規則（基本PPは最大20、PP＝(基本PP÷5＋1)×4）で消費・切れたらわるあがき・毎ターン${SOLVE_DEPTH}ターン先まで総当たりで読む近似。
-      「読み合い」＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈・15%以上のみ表示）。表は割合が一番高い手を選んだ場合の流れ。</div>
+    ${noteHTML('表の見方と計算の前提', [
+      '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
+      '残りHPの太字＝場に出ているポケモン、×＝ひんし',
+      `ダメージは${modeLabel()}。急所・命中ミス・追加効果は起きない扱い`,
+      '同じ素早さのときはこちらが先に動く扱い。相手の型は「相手の想定」のとおり',
+      'PPはチャンピオンズの規則で減り、切れたらわるあがき',
+      `毎ターン${SOLVE_DEPTH}ターン先まで全パターンを読んで手を決める（近似）`])}
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
 }
 // ボタンから呼ぶ：結果を el に表示
@@ -1574,7 +1580,7 @@ function renderBattle() {
   app.innerHTML = `
   <div class="row" style="justify-content:space-between">
     <div class="modes">計算モード：<button data-m="median" class="${mode === 'median' ? 'on' : ''}">中央値モード</button><button data-m="worst" class="${mode === 'worst' ? 'on' : ''}">不運モード</button></div>
-    <span class="muted small">${esc(modeLabel())}。急所・命中ミス・追加効果の確率は無視</span>
+    ${noteHTML('計算モードとは', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', '急所・命中ミス・追加効果は起きない扱い'])}
     <span><button id="b-setup2" type="button">選出・相手の想定を見る</button> <button id="b-end" type="button">■ このシミュを終了して新しく</button></span>
   </div>
   <div class="timeline">${tl}</div>
