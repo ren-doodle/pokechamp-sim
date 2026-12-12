@@ -687,6 +687,14 @@ function bindImport(team) {
 // ================================================================ ボックス（パーティに入れていないポケモンの保管庫）
 let BOX_PICK = null; // ボックスから選んで、パーティの誰と入れ替えるか待っている状態
 function getBox() { const b = load('box', []); return (Array.isArray(b) ? b : []).map(cleanSet).filter(Boolean); }
+// パーティ外から試したポケモンをボックス用の型にする（技は決めた4つ。決めていなければ採用率の上位4つ）
+function boxSetOf(o) {
+  const four = (o.pick4 || []).filter(Boolean), mv = (four.length ? four : o.moves.filter(Boolean)).slice(0, 4);
+  while (mv.length < 4) mv.push('');
+  return { species: o.species, ability: o.ability, item: o.item, nature: o.nature, sp: { ...o.sp }, moves: mv };
+}
+const setSig = x => JSON.stringify([x.species, x.ability, x.item, x.nature, STATS.map(k => x.sp?.[k] || 0), [...x.moves].slice(0, 4)]);
+const inBox = x => [...getBox(), ...getTeam().filter(Boolean)].some(b => setSig(b) === setSig(x));
 function boxHTML(team) {
   const box = getBox();
   return `<h3 style="margin-top:18px">ボックス（${box.length}体）</h3>
@@ -1196,7 +1204,7 @@ function oppCard(o, i, mine = false) {
   const opt = (arr, cur, fn) => arr.map(x => `<option value="${esc(x.name)}" ${x.name === cur ? 'selected' : ''}>${esc(fn(x.name))}（${x.pct}%）</option>`).join('');
   const moveSel = k => `<select class="o-move" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${o.moves[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${o.moves[k] && !u.moves.some(m => m.name === o.moves[k]) ? `<option selected value="${esc(o.moves[k])}">${esc(jaMove(o.moves[k]))}</option>` : ''}</select>`;
   return `<div class="card ${mine ? 'mine' : ''}" data-${mine ? 'mi' : 'oi'}="${i}">
-    <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${`${i + 1}番目${i === 0 ? '（先発）' : ''} `}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div></div>
+    <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${`${i + 1}番目${i === 0 ? '（先発）' : ''} `}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div>${mine ? (inBox(boxSetOf(o)) ? '<button type="button" class="small" disabled>保存済み（マイパーティかボックス）</button>' : '<button type="button" class="small o-tobox" title="この型（いま選んでいる技）をマイパーティのボックスにしまう">ボックスに保存</button>') : ''}</div>
     <div class="kv">
       <label>特性</label><select class="o-ability">${opt(u.abilities, o.ability, jaAbility)}</select>
       <label>持ち物</label><select class="o-item">${opt(u.items, o.item, jaItem)}</select>
@@ -1246,6 +1254,7 @@ function bindOppCard(setup, i, mine = false) {
   root.querySelector('.o-spread').onchange = e => { const v = +e.target.value; if (v < 0 || !u?.spreads?.[v]) return; o.spreadIdx = v; o.sp = { ...u.spreads[v].sp }; commit(); };
   bindPresets(root, o, () => { o.spreadIdx = -1; commit(); });
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
+  const tb = root.querySelector('.o-tobox'); if (tb) tb.onclick = () => { const box = getBox(), x = boxSetOf(o); if (!inBox(x)) { box.push(x); save('box', box); } commit(); };
   bindPick4(root, u, () => (o.pick4 = o.pick4 || ['', '', '', '']), commit);
   const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
 }
