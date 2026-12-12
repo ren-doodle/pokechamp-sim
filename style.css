@@ -220,3 +220,4 @@ a{color:var(--link,#93c5fd)}
 .solve td{vertical-align:top}
 .solve-depth{max-width:100%}
 @media (max-width:700px){.confirm{flex-wrap:wrap}.solve-depth{width:100%;font-size:14px}}
+.pill.ppout{background:#7a2a2a;color:#fff}

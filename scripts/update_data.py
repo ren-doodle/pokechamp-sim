@@ -163,7 +163,14 @@ def update_usage(rule):
         "fetchedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "pokemon": result,
     }
-    with open(os.path.join(out_dir, "usage.json"), "w", encoding="utf-8") as f:
+    # 取得元の不調で空・激減したデータで上書きしない（ネット版に空データが公開されるのを防ぐ）
+    prev_path = os.path.join(out_dir, "usage.json")
+    try: prev_n = len(json.load(open(prev_path, encoding="utf-8")).get("pokemon", []))
+    except Exception: prev_n = 0
+    if not result or len(result) < prev_n * 0.5:
+        print(f"  ! 使用率の取得が{len(result)}体しかないため更新を見送り（前回{prev_n}体）")
+        return
+    with open(prev_path, "w", encoding="utf-8") as f:
         json.dump(usage, f, ensure_ascii=False)
     print(f"  → data/{rule['id']}/usage.json（{len(result)}体）")
     if fails:
@@ -188,6 +195,8 @@ def update_learnsets():
         if m and cur:
             out[cur].append(m.group(1))
     out = {k: v for k, v in out.items() if v}
+    if len(out) < 100:
+        print(f"  ! 覚える技の取得が{len(out)}体しかないため更新を見送り"); return
     with open(os.path.join(ROOT, "data", "learnsets.json"), "w", encoding="utf-8") as f:
         json.dump(out, f)
     print(f"  → data/learnsets.json（{len(out)}体）")
@@ -222,7 +231,9 @@ def publish():
     run("add", "data", "rules")
     if run("diff", "--cached", "--quiet").returncode == 0:
         print("  ネット版：変更なし"); return
-    run("commit", "-m", "データ自動更新 " + datetime.now().strftime("%Y-%m-%d"))
+    c = run("commit", "-m", "データ自動更新 " + datetime.now().strftime("%Y-%m-%d"), "--", "data", "rules")
+    if c.returncode != 0:
+        print("  ! ネット版：commit に失敗: " + (c.stderr or c.stdout).strip()[:200]); return
     r = run("push", "-q", "origin", "main")
     print("  ネット版：公開しました" if r.returncode == 0 else "  ! ネット版への公開に失敗: " + r.stderr.strip()[:200])
 

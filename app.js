@@ -1,5 +1,5 @@
 // ポケチャン対戦シミュレーター（シングル）
-import * as C from './vendor/calc.mjs';
+import * as C from './vendor/calc.mjs?v=2';
 
 const gen = C.Generations.get(0); // gen 0 = ポケモンチャンピオンズ（Lv50・能力ポイント制）
 const toID = C.toID;
@@ -266,7 +266,7 @@ function cleanSet(x) {
   const s = { ...x };
   const sp = emptySP(); for (const k of STATS) sp[k] = Math.max(0, Math.min(RULE.statPoints.perStat, parseInt(x.sp?.[k]) || 0));
   s.sp = sp;
-  s.moves = (Array.isArray(x.moves) ? x.moves : []).map(m => typeof m === 'string' && gen.moves.get(toID(m)) ? m : '').slice(0, 4);
+  s.moves = (Array.isArray(x.moves) ? x.moves : []).map(m => typeof m === 'string' && gen.moves.get(toID(m)) ? m : '');  // 相手の型は候補10技を持つので切らない
   while (s.moves.length < 4) s.moves.push('');
   for (const k of ['ability', 'item', 'nature']) if (typeof s[k] !== 'string') s[k] = '';
   if (s.nature && !gen.natures.get(toID(s.nature))) s.nature = 'Serious';
@@ -308,7 +308,7 @@ function go(v) {
   catch (e) {
     // 保存データが壊れていて表示できないとき：その画面のデータだけ消して出し直す
     console.error(e);
-    const key = { team: 'team', setup: 'setup', battle: 'battle', calc: 'calc' }[v];
+    const key = { title: 'battle', team: 'team', setup: 'setup', battle: 'battle', calc: 'calc' }[v];
     document.getElementById('app').innerHTML = `<div class="panel"><b>この画面を表示できませんでした</b><p class="muted small">${esc(e.message)}</p>
       ${key ? `<button class="primary" id="x-reset">この画面のデータを消して開き直す</button>` : ''}</div>`;
     const b = document.getElementById('x-reset');
@@ -870,16 +870,7 @@ function solverActions(s, side) {
 }
 const movePP = m => toID(m) === 'struggle' ? Infinity : (AUTO.pp?.[toID(m)] ?? 16);
 // 行動を1手進める（PPの消費も記録）
-function solverStep(s, acts) {
-  const n = resolve1(s, acts);
-  n.ppUsed = clone(s.ppUsed || { me: {}, opp: {} });
-  for (const side of ['me', 'opp']) {
-    const a = acts[side]; if (s.pending || a.type !== 'move') continue;
-    const idx = s.sides[side].active, u = n.ppUsed[side][idx] || (n.ppUsed[side][idx] = {});
-    u[a.move] = (u[a.move] || 0) + 1;
-  }
-  return n;
-}
+function solverStep(s, acts) { return resolve1(s, acts); }
 const solveKey = s => JSON.stringify([s.sides, s.field, s.pending, s.megaUsed, s.ppUsed, s.over]);
 function evalState(s) {
   if (s.over) return s.over === 'me' ? 1000 - s.turn : s.over === 'opp' ? -1000 + s.turn : 0;
@@ -961,7 +952,9 @@ async function runSolver(el, s0, before = null) {
   SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
   el.innerHTML = `<div class="muted">計算中…（お互いの全行動を${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
   const t0 = performance.now();
-  const res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; });
+  let res;
+  try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }); }
+  catch (e) { console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
   el.innerHTML = solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
@@ -1383,12 +1376,23 @@ function order(s, acts) {
 
 function resolve1(prev, acts) {
   const s = clone(prev); s.log = [];
+  // PP消費の記録（チャンピオンズの規則。シミュ・最善手読みの両方で共通）
+  s.ppUsed = clone(prev.ppUsed || { me: {}, opp: {} });
+  acts = { ...acts };
+  const ppOut = [];
+  if (!prev.pending) for (const side of ['me', 'opp']) {
+    const a = acts[side]; if (a?.type !== 'move' || !a.move) continue;
+    const idx = prev.sides[side].active, u = s.ppUsed[side][idx] || (s.ppUsed[side][idx] = {});
+    if ((u[a.move] || 0) >= movePP(a.move)) { ppOut.push(`（${sideJa(side)}の${jaMove(a.move)}はPP切れ → わるあがき）`); acts[side] = { ...a, move: 'Struggle' }; continue; }
+    u[a.move] = (u[a.move] || 0) + 1;
+  }
   if (prev.pending) {
     for (const side of Object.keys(prev.pending)) doSwitch(s, side, acts[side].to);
     s.label = `${prev.turn}T後 交代`; s.pending = null; settle(s); return s;
   }
   s.turn = prev.turn + 1; s.label = `${s.turn}ターン目`;
   s.log.push(`―― ${s.turn}ターン目 ――`);
+  s.log.push(...ppOut);
   const flags = { protect: {}, flinch: {}, pivot: {}, firstTurn: {}, endure: {}, dbond: {}, foeAttacking: false };
   for (const side of ['me', 'opp']) flags.firstTurn[side] = !s.sides[side].stayed;
   // 交代が先
@@ -1509,7 +1513,7 @@ function maxThreat(s, side, atk, def) {
 function getBattle() {
   const b = load('battle', null);
   if (!b || !Array.isArray(b.history) || !b.history.length) return null;
-  if (!b.history.every(h => h && Array.isArray(h.sides?.me?.team) && Array.isArray(h.sides?.opp?.team))) return null; // 形が壊れていたら無かったことにする
+  if (!b.history.every(h => h && ['me', 'opp'].every(x => Array.isArray(h.sides?.[x]?.team) && h.sides[x].team.length && h.sides[x].team.every(m => m && m.set && typeof m.set.species === 'string')))) return null; // 形が壊れていたら無かったことにする
   if (!Number.isInteger(b.cur) || b.cur < 0 || b.cur >= b.history.length) b.cur = b.history.length - 1;
   if (!b.plan || typeof b.plan !== 'object') b.plan = {};
   return b;
@@ -1591,8 +1595,11 @@ function renderBattle() {
   app.querySelector('#b-setup2').onclick = () => go('setup');
   const goBtn = app.querySelector('#b-go');
   if (goBtn) goBtn.onclick = async () => {
-    if (B.cur < B.history.length - 1 && !await ask(`${B.history[B.cur + 1].label}以降のターンを置き換えます。よろしいですか？`)) return;
     const next = resolve1(s, actsFromPlan(s, plan));
+    // 先のターンがあり、同じ結果になるなら（読み込んだ流れの見返しなど）そのまま1手進むだけ
+    const ahead = B.history[B.cur + 1];
+    if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; save('battle', B); renderBattle(); return; }
+    if (ahead && !await ask(`${ahead.label}以降のターンを置き換えます。よろしいですか？`)) return;
     B.history = B.history.slice(0, B.cur + 1); B.history.push(next); B.cur++;
     for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
     save('battle', B); renderBattle();
@@ -1766,7 +1773,7 @@ function actionsHTML(s0, plan) {
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
-          <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
+          <td>${typeTag(o.mv.type)}${esc(jaMove(o.name))}${o.mv.priority ? `<span class="pill">優先${o.mv.priority > 0 ? '+' : ''}${o.mv.priority}</span>` : ''}${(() => { const used = s0.ppUsed?.[side]?.[s0.sides[side].active]?.[o.name] || 0, max = movePP(o.name); return used && max !== Infinity ? `<span class="pill ${used >= max ? 'ppout' : ''}">PP ${max - used}/${max}</span>` : ''; })()}${tag ? `<div><span class="pill">${esc(tag)}</span></div>` : ''}</td>
           <td class="num">${o.pct != null ? o.pct + '%' : '-'}</td>
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
