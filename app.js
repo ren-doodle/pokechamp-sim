@@ -1409,7 +1409,7 @@ function runMove(s, side, moveName, flags) {
   if (mv.category === 'Status') return statusMove(s, side, atk, def, id, mv, flags);
   if (def.fainted) { s.log.push('  しかし相手がいない'); return; }
   if (flags.protect[foe]) { s.log.push(`  ${monName(s, foe, def)}はまもった`); return; }
-  if (id === 'fakeout' && !flags.firstTurn[side]) { s.log.push('  しかしうまくきまらなかった（ねこだましは出た最初のターンのみ）'); return; }
+  if (FIRST_TURN_ONLY.has(id) && !flags.firstTurn[side]) { s.log.push(`  しかしうまくきまらなかった（${jaMove(moveName)}は出た最初のターンのみ）`); return; }
   if (id === 'suckerpunch' && !flags.foeAttacking) { s.log.push('  しかしうまくきまらなかった（相手が攻撃技でない）'); return; }
 
   const info = damageInfo(s, side, atk, def, moveName);
@@ -1625,6 +1625,8 @@ function processExits(s, acts, flags) {
     }
   }
 }
+// 場に出た最初のターンしか成功しない技（ねこだまし・であいがしら）
+const FIRST_TURN_ONLY = new Set(['fakeout', 'firstimpression']);
 const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
 function resolve1(prev, acts) {
   const s = clone(prev); s.log = [];
@@ -1704,7 +1706,7 @@ function moveOptions(s, side, override = null) {
         why = koProb === 1 ? '確実に倒せる' : `倒せる（乱数${Math.round(koProb * 100)}%）`;
         if (!iAmFaster && priorityOf(s, side, atk, n) > 0) why = '先制技で倒せる';
       }
-      if (id === 'fakeout' && s.sides[side].stayed) { score = 0; why = '初ターン以外は失敗'; }
+      if (FIRST_TURN_ONLY.has(id) && s.sides[side].stayed) { score = 0; why = '初ターン以外は失敗'; }
       if (PIVOT.has(id) && threat >= 0.5) { score += 15; why += '・不利なので引き'; }
       if (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).some(v => v < 0)) score -= 3;
     } else {
