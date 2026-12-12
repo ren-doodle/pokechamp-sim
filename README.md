@@ -50,5 +50,8 @@
 ## 計算ライブラリの補正（vendor/calc.mjs を直接修正）
 @smogon/calc 0.12.0 のチャンピオンズ用計算（威力補正・攻撃補正の関数）に、上の `abilityMods` を読む処理を追加しています。ライブラリを更新すると消えるので、その場合は再度追加が必要。
 
+## ネット版（スマホ用）
+https://ren-doodle.github.io/pokechamp-sim/ （GitHub Pages・公開URL）。毎朝7時の自動更新のあと、data/ と rules/ の変更を自動で push して反映。アプリ本体（app.js 等）を直したときは手動で commit & push。認証は ~/.local/gh（GitHub公式CLI、アカウント ren-doodle）。
+
 ## スマホ表示
 幅700px以下ではメニューを3等分・技の表は「採用率」「判断/ダメージ量」列を省略・計算タブに「結果へ↓」ボタン。
