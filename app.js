@@ -36,7 +36,7 @@ async function init() {
 
 // ききかいひ・にげごし（シミュ側で処理する特性。アプデ一覧の「未反映」から外す）
 const EXIT_ABILITIES = new Set(['Emergency Exit', 'Wimp Out']);
-const SIM_HANDLED = new Set(['emergencyexit', 'wimpout']);
+const SIM_HANDLED = new Set(['emergencyexit', 'wimpout', 'ejectbutton']);
 async function loadRule(id) {
   RULE = await loadJSON(`rules/${id}.json`);
   localStorage.setItem('pcs:rule', id);
@@ -294,12 +294,13 @@ const spTotal = sp => STATS.reduce((s, k) => s + (+sp[k] || 0), 0);
 
 function patchNotesHTML() {
   const notes = [...Object.values(PATCH.abilityMods || {}), ...Object.values(PATCH.learnsetRemove || {}), ...Object.values(PATCH.learnsetAdd || {})].map(v => v.note).filter(Boolean);
-  const auto = AUTO.applied || [], unread = AUTO.unread || [], items = Object.keys(AUTO.items || {}).map(i => jaItem(gen.items.get(i)?.name || i));
+  const auto = AUTO.applied || [], unread = AUTO.unread || [], items = Object.keys(AUTO.items || {}).filter(i => !SIM_HANDLED.has(i)).map(i => jaItem(gen.items.get(i)?.name || i));
   if (!notes.length && !auto.length && !unread.length) return '';
   return noteHTML(`反映済みのアプデ情報（${notes.length + auto.length}件）`, [
     ...notes,
     ...auto.map(a => `技の数値変更：${a}`),
     ...((AUTO.simHandled || []).length ? [`シミュに反映済みの特性：${AUTO.simHandled.join('、')}（HPが半分以下になると手持ちに戻る）`] : []),
+    ...(Object.keys(AUTO.items || {}).some(i => SIM_HANDLED.has(i)) ? ['シミュに反映済みの持ち物：だっしゅつボタン（攻撃を受けたらその場で交代・攻撃側の交代技も取り消されない）'] : []),
     ...(unread.length || items.length ? [`効果が変わったがシミュ未反映（ダメージ以外が中心）：${[...unread, ...items].join('、')}`] : []),
     `毎朝 Showdown のチャンピオンズ用データから自動取得（最終 ${AUTO.fetchedAt || '未取得'}）`]);
 }
@@ -1442,6 +1443,11 @@ function runMove(s, side, moveName, flags) {
   if (def.fainted && flags.dbond[foe] && !atk.fainted) { s.log.push(`  ${monName(s, foe, def)}のみちづれ！`); atk.hp = 0; checkFaint(s, side, atk); }
   if (!def.fainted && !def.itemGone && def.set.item === 'Sitrus Berry' && def.hp <= def.maxHP / 2) { def.itemGone = true; heal(s, foe, def, Math.floor(def.maxHP / 4), 'オボンのみ'); }
   exitCheck(s, foe, def, def.hp + dmg);
+  // だっしゅつボタン：攻撃技を受けたら（ひんしでなければ）その場で交代。チャンピオンズでは攻撃側の交代技も取り消されない
+  if (!def.fainted && !def.exiting && !def.itemGone && def.set.item === 'Eject Button' && active(s, foe) === def && s.sides[foe].team.some((m, k) => !m.fainted && k !== s.sides[foe].active)) {
+    def.itemGone = true; def.exiting = true; (s.exitNeed || (s.exitNeed = {}))[foe] = true;
+    s.log.push(`  ${monName(s, foe, def)}のだっしゅつボタン！ 手持ちに戻る`);
+  }
   if (id === 'fakeout' && !def.fainted && !['Inner Focus'].includes(curAbility(def))) flags.flinch[foe] = true;
   if (def.status === 'frz' && !def.fainted && (mv.type === 'Fire' || id === 'scald')) { def.status = ''; s.log.push(`  ${monName(s, foe, def)}のこおりがとけた`); }
   if (RNG) applySecondaries(s, side, atk, def, id, flags);
@@ -2000,13 +2006,15 @@ function switchOptions(s, side, foeMove) {
   const out = [];
   sd.team.forEach((m, idx) => {
     if (m.fainted || idx === sd.active) return;
-    const sim = clone(s); sim.sides[side].active = idx;
-    const incoming = active(sim, side);
+    const sim = clone(s); sim.log = [];
+    if (!foeMon.fainted) doSwitch(sim, side, idx); else sim.sides[side].active = idx; // いかく・天気・ステロ等の登場時の処理込み
+    const incoming = active(sim, side), foeNow = active(sim, foe);
     let mv = foeMove;
-    if (!mv && !foeMon.fainted) mv = moveOptions(sim, foe)[0]?.name;
-    const r = mv && !foeMon.fainted ? damageInfo(sim, foe, foeMon, incoming, mv) : null;
-    const best = !foeMon.fainted ? bestHit(sim, side, incoming, foeMon) : { pct: 0, move: '' };
-    out.push({ idx, mon: m, mv, r, best, taken: r ? r.value / incoming.maxHP : 0 });
+    if (!mv && !foeNow.fainted) mv = moveOptions(sim, foe)[0]?.name;
+    const r = mv && !foeNow.fainted ? damageInfo(sim, foe, foeNow, incoming, mv) : null;
+    const best = !foeNow.fainted ? bestHit(sim, side, incoming, foeNow) : { pct: 0, move: '' };
+    const entry = sim.log.filter(l => typeof l === 'string' && !/くりだした/.test(l)).map(l => l.trim().replace(/^(こちら|相手)の/, ''));
+    out.push({ idx, mon: m, hpIn: incoming.hp, entry, mv, r, best, taken: r ? r.value / incoming.maxHP : 0 });
   });
   return out.sort((a, b) => a.taken - b.taken);
 }
@@ -2050,12 +2058,13 @@ function actionsHTML(s0, plan) {
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
       h += '</table>';
-      if (p.type === 'move' && EXIT_ABILITIES.has(curAbility(mon))) {
+      const ejectHolder = curItem(mon) === 'Eject Button';
+      if (p.type === 'move' && (EXIT_ABILITIES.has(curAbility(mon)) || ejectHolder)) {
         const sd = s.sides[side], bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
         if (bench.length) {
           const cur = bench.includes(p.exitTo) ? p.exitTo : pivotDefault(s, side, bench);
-          h += `<div class="pivotsel"><b>${esc(jaAbility(curAbility(mon)))}で戻るときの交代先</b><select data-exit="${side}">${bench.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(jaSpecies(curSpecies(sd.team[k])))}（HP${Math.round(sd.team[k].hp / sd.team[k].maxHP * 100)}%）</option>`).join('')}</select>
-            <span class="small muted">相手の技でHPが半分以下になったら、その場でこのポケモンに交代します（出てきたポケモンはこのターン行動しません）</span></div>`;
+          h += `<div class="pivotsel"><b>${ejectHolder ? 'だっしゅつボタン' : esc(jaAbility(curAbility(mon)))}で戻るときの交代先</b><select data-exit="${side}">${bench.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(jaSpecies(curSpecies(sd.team[k])))}（HP${Math.round(sd.team[k].hp / sd.team[k].maxHP * 100)}%）</option>`).join('')}</select>
+            <span class="small muted">${ejectHolder ? '相手の攻撃技を受けたら' : '相手の技でHPが半分以下になったら'}、その場でこのポケモンに交代します（出てきたポケモンはこのターン行動しません）</span></div>`;
         }
       }
       if (p.type === 'move' && isPivotMove(p.move)) {
@@ -2078,8 +2087,8 @@ function actionsHTML(s0, plan) {
         const sel = p.type === 'switch' && p.to === o.idx;
         const pctTaken = o.r ? Math.round(o.r.value / o.mon.maxHP * 1000) / 10 : 0;
         h += `<tr class="${sel ? 'sel' : ''}" data-act="${side}|switch|${o.idx}"><td>${sel ? '●' : '○'}${k === 0 ? '<span class="star" title="一番軽く受けられる">★</span>' : ''}</td>
-          <td>${spriteHTML(curSpecies(o.mon), 'small')} ${esc(jaSpecies(curSpecies(o.mon)))} <span class="muted small">HP${Math.round(o.mon.hp / o.mon.maxHP * 100)}%</span></td>
-          <td>${o.r ? `${o.r.status ? '変化技' : `<b>${pctTaken}%</b>（残り${Math.max(0, Math.round((o.mon.hp - o.r.value) / o.mon.maxHP * 100))}%）${o.r.value >= o.mon.hp ? ' <span class="ko">倒される</span>' : ''}`}` : '-'}${o.mv && !foeMove ? `<div class="small muted">${esc(jaMove(o.mv))}想定</div>` : ''}</td>
+          <td>${spriteHTML(curSpecies(o.mon), 'small')} ${esc(jaSpecies(curSpecies(o.mon)))} <span class="muted small">HP${Math.round(o.mon.hp / o.mon.maxHP * 100)}%</span>${o.entry.length ? `<div class="small muted">出たとき：${esc(o.entry.join('／'))}</div>` : ''}</td>
+          <td>${o.r ? `${o.r.status ? '変化技' : `<b>${pctTaken}%</b>（残り${Math.max(0, Math.round((o.hpIn - o.r.value) / o.mon.maxHP * 100))}%）${o.r.value >= o.hpIn ? ' <span class="ko">倒される</span>' : ''}`}` : '-'}${o.mv && !foeMove ? `<div class="small muted">${esc(jaMove(o.mv))}想定</div>` : ''}</td>
           <td>${o.best.move ? `${esc(jaMove(o.best.move))} ${o.best.pct}%` : '-'}</td></tr>`;
       });
       h += '</table>';
