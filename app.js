@@ -1287,16 +1287,19 @@ function matrixHTML(team, setup) {
   const st = newState(mine, setup.opp.map(oppAsSet));
   const LBL = { good: '有利', even: '五分', bad: '不利' };
   const hits = x => x === Infinity ? '倒せない' : `${x}発`;
-  const teamL = team.filter(Boolean), pickedIdx = new Set();
-  setup.myPick.forEach(p => { if (typeof p === 'object') pickedIdx.add(teamL.length + setup.myPick.filter(q => typeof q === 'object').indexOf(p)); else if (team[p]) pickedIdx.add(teamL.indexOf(team[p])); });
+  const teamL = team.filter(Boolean), pickOrder = [];
+  setup.myPick.forEach(p => { if (typeof p === 'object') pickOrder.push(teamL.length + setup.myPick.filter(q => typeof q === 'object').indexOf(p)); else if (team[p]) pickOrder.push(teamL.indexOf(team[p])); });
+  const pickedIdx = new Set(pickOrder);
   const dupName = new Set(mine.map(m => m.species).filter((x, i, a) => a.indexOf(x) !== i));
   const rowName = i => esc(jaSpecies(mine[i].species)) + (dupName.has(mine[i].species) ? (i < teamL.length ? '（パーティ）' : '（一覧から）') : '');
   const rows = st.sides.me.team.map((me, idx) => { const ds = st.sides.opp.team.map(op => duel(st, me, op)); return { me, idx, ds, wins: ds.filter(d => d.v === 'good').length, loses: ds.filter(d => d.v === 'bad').length }; });
   const rank = [...rows].sort((a, b) => b.wins - a.wins || a.loses - b.loses).filter(r => r.wins > 0).slice(0, 3);
   let h = `<div class="mx-sumline">${rank.length ? `有利な相手が多い順：${rank.map(r => `<b>${rowName(r.idx)}</b>（${r.wins}/${r.ds.length}）`).join('、')}` : 'タイマンで有利な組み合わせはありません（交代や積み技で崩す必要あり）'}</div>
   <div class="mx-wrap"><table class="matrix"><tr><th>こちら ＼ 相手</th>${setup.opp.map(o => `<th>${spriteHTML(o.species, 'small')}<br><span class="nw">${esc(jaSpecies(o.species))}</span></th>`).join('')}<th class="nw">有利数</th></tr>`;
-  rows.forEach(({ me, idx, ds, wins }) => {
-    h += `<tr class="${pickedIdx.has(idx) ? 'picked' : ''}"><th style="text-align:left">${spriteHTML(me.set.species, 'small')} <span class="nw">${rowName(idx)}</span>${pickedIdx.has(idx) ? '<span class="pill">選出中</span>' : ''}</th>`;
+  // 選出中のポケモンを選んだ順に一番上へ。そのあとに残り
+  const shown = [...pickOrder.map(i => rows[i]).filter(Boolean), ...rows.filter(r => !pickedIdx.has(r.idx))];
+  shown.forEach(({ me, idx, ds, wins }, n) => {
+    h += `<tr class="${n === pickOrder.length && n ? 'mx-gap ' : ''}"${pickedIdx.has(idx) ? 'picked' : ''}"><th style="text-align:left">${spriteHTML(me.set.species, 'small')} <span class="nw">${rowName(idx)}</span>${pickedIdx.has(idx) ? '<span class="pill">選出中</span>' : ''}</th>`;
     ds.forEach(d => {
       h += `<td class="${d.v}"><div class="mx-v">${LBL[d.v]}</div>
         <div class="mx-why"><span class="nw">${d.n === Infinity ? 'こちら倒せない' : `こちら${d.n}発`}</span>・<span class="nw">${d.m === Infinity ? '相手倒せない' : `相手${d.m}発`}</span>${d.n !== Infinity && d.m !== Infinity ? `<br><span class="nw">${d.first === 'me' ? 'こちらが先' : d.first === 'opp' ? '相手が先' : '同速'}</span>` : ''}</div>
