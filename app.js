@@ -1667,11 +1667,12 @@ function curAbility(mon) {
   return mon.set.ability;
 }
 const curItem = mon => mon.itemGone ? '' : mon.set.item;
-const curTypes = mon => gen.species.get(toID(curSpecies(mon)))?.types || [];
+const roostTypes = t => { const r = t.filter(x => x !== 'Flying'); return r.length ? r : ['Normal']; };
+const curTypes = mon => { const t = gen.species.get(toID(curSpecies(mon)))?.types || []; return mon.roosted ? roostTypes(t) : t; };
 
 function calcMon(s, side, mon) {
   const opts = {
-    nature: mon.set.nature, evs: mon.set.sp, ability: curAbility(mon), item: curItem(mon) || undefined,
+    nature: mon.set.nature, evs: mon.set.sp, ability: curAbility(mon), item: curItem(mon) || undefined, ...(mon.qpBoost ? { boostedStat: mon.qpBoost } : {}), ...(mon.roosted ? { overrides: { types: (t => t.length > 1 ? [roostTypes(t)[0], '???'] : roostTypes(t))(gen.species.get(toID(curSpecies(mon)))?.types || []) } } : {}),
     boosts: { ...mon.boosts }, curHP: mon.hp, status: mon.status || '',
     alliesFainted: s.sides[side].team.filter(m => m.fainted).length,
   };
@@ -1747,7 +1748,8 @@ function speedOf(s, side, mon) {
   if (it === 'Choice Scarf') v = Math.floor(v * 1.5);
   if (it === 'Iron Ball') v = Math.floor(v * 0.5);
   // こだいかっせい・クォークチャージ：晴れ/エレキフィールドかブーストエナジーで、一番高い能力が素早さなら1.5倍
-  if ((ab === 'Protosynthesis' && (w === 'Sun' || it === 'Booster Energy')) || (ab === 'Quark Drive' && (s.field.terrain === 'Electric' || it === 'Booster Energy'))) {
+  if (mon.qpBoost) { if (mon.qpBoost === 'spe') v = Math.floor(v * 1.5); }
+  else if ((ab === 'Protosynthesis' && w === 'Sun') || (ab === 'Quark Drive' && s.field.terrain === 'Electric')) {
     try { const st = calcMon(s, side, mon).stats; if (['atk', 'def', 'spa', 'spd'].every(k => st.spe >= st[k])) v = Math.floor(v * 1.5); } catch { }
   }
   if ((ab === 'Swift Swim' && w === 'Rain') || (ab === 'Chlorophyll' && w === 'Sun') || (ab === 'Sand Rush' && w === 'Sand') || (ab === 'Slush Rush' && w === 'Snow') || (ab === 'Surge Surfer' && s.field.terrain === 'Electric')) v *= 2;
@@ -1827,6 +1829,7 @@ function hurt(s, side, mon, amt, why) {
   mon.hp = Math.max(0, mon.hp - amt);
   s.log.push(`  ${monName(s, side, mon)}は${why}で${amt}ダメージ（${mon.hp}/${mon.maxHP}）`);
   checkFaint(s, side, mon);
+  if (!mon.fainted && !mon.itemGone && mon.set.item === 'Sitrus Berry' && mon.hp <= mon.maxHP / 2) { mon.itemGone = true; heal(s, side, mon, Math.floor(mon.maxHP / 4), 'オボンのみ'); }
   exitCheck(s, side, mon, before);
 }
 // ききかいひ・にげごし：ダメージでHPが半分以上→半分以下になったら手持ちに戻る（チャンピオンズ仕様。控えがいるときだけ）
@@ -1941,6 +1944,10 @@ function onEntry(s, side) {
 function entryAbility(s, side, mon, foe) {
   if (mon.fainted) return;
   const ab = curAbility(mon);
+  // ブーストエナジー：出た時に使い切り、一番高い能力が上がる（引っ込むまで続く）
+  if (['Protosynthesis', 'Quark Drive'].includes(ab) && curItem(mon) === 'Booster Energy' && !mon.qpBoost) {
+    try { const st = calcMon(s, side, mon).stats; mon.qpBoost = ['atk', 'def', 'spa', 'spd', 'spe'].reduce((b, k) => st[k] > st[b] ? k : b, 'atk'); mon.itemGone = true; s.log.push(`  ${monName(s, side, mon)}はブーストエナジーで${STAT_JA[mon.qpBoost]}が上がった`); } catch { }
+  }
   if (ab === 'Intimidate' && foe && !foe.fainted) {
     s.log.push(`  ${monName(s, side, mon)}のいかく！`);
     if (curAbility(foe) === 'Guard Dog') applyBoosts(s, other(side), foe, { atk: 1 });
@@ -1953,7 +1960,7 @@ function entryAbility(s, side, mon, foe) {
 }
 function doSwitch(s, side, to, entry = true) {
   const sd = s.sides[side]; const out = active(s, side);
-  if (out) { delete out.exiting; out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; out.choiceLock = ''; out.protectN = 0; out.recharge = false; out.rampage = 0; out.charging = ''; out.confused = 0; out.dbond = false; out.disabled = null; out.recStreak = 0; }
+  if (out) { delete out.exiting; out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; out.choiceLock = ''; out.protectN = 0; out.recharge = false; out.rampage = 0; out.charging = ''; out.confused = 0; out.dbond = false; out.disabled = null; out.recStreak = 0; out.qpBoost = ''; }
   if (out && !out.fainted) {
     if (sd.passBoosts) { sd.passBoostsFrom = { ...out.boosts }; }
     out.boosts = zeroBoosts(); if (out.status === 'tox') out.toxN = 1;
@@ -2003,7 +2010,19 @@ function runMoveInner(s, side, moveName, flags) {
   if (!moveName) moveName = 'Struggle';
   let id = toID(moveName);
   if (atk.status === 'slp') {
-    if (atk.sleep > 0) { atk.sleep--; s.log.push(`${monName(s, side, atk)}はぐうぐう眠っている`); return; }
+    if (atk.sleep > 0) {
+      atk.sleep--; s.log.push(`${monName(s, side, atk)}はぐうぐう眠っている`);
+      // ねごと：眠ったまま、ほかの技を1つ出す（運なし計算は一番ダメージの大きい技・運ありはランダム）
+      if (id === 'sleeptalk') {
+        const def0 = active(s, other(side));
+        const c = atk.set.moves.filter(m => m && !['sleeptalk', 'rest'].includes(toID(m)) && !CHARGE[toID(m)] && !RECHARGE.has(toID(m)));
+        if (!c.length || !def0) { s.log.push('  しかしうまくきまらなかった'); return; }
+        const pick = RNG ? c[Math.floor(rnd() * c.length)] : c.map(m => [m, (() => { try { return damageInfo(s, side, atk, def0, m)?.value || 0; } catch { return 0; } })()]).sort((a, b) => b[1] - a[1])[0][0];
+        s.log.push(`  ねごとで${jaMove(pick)}が出た`);
+        const sv = atk.sleep; atk.status = ''; runMoveInner(s, side, pick, flags); if (!atk.fainted && !atk.status) { atk.status = 'slp'; atk.sleep = sv; }
+      }
+      return;
+    }
     atk.status = ''; s.log.push(`${monName(s, side, atk)}は目を覚ました`);
   }
   if (atk.status === 'frz') {
@@ -2034,7 +2053,7 @@ function runMoveInner(s, side, moveName, flags) {
   s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}！`);
   const mv = new C.Move(gen, moveName);
   const wasRampage = atk.rampage > 0;
-  atk.lastMove = moveName;
+  atk.prevMove = atk.lastMove; atk.lastMove = moveName;
   atk.recStreak = RECOVER.has(id) ? (atk.recStreak || 0) + 1 : 0;
   if (EXPLODE.has(id)) (flags.exploded || (flags.exploded = {}))[side] = true;
   if (!PROTECT.has(id) && id !== 'endure') atk.protectN = 0;
@@ -2050,6 +2069,8 @@ function runMoveInner(s, side, moveName, flags) {
     atk.protectN = n + 1; flags.protect[side] = true; s.log.push('  まもりの体勢に入った'); return;
   }
   if (RNG && def && !def.fainted && !flags.protect[foe] && !accuracyHits(s, side, atk, def, id, mv)) { s.log.push('  しかし外れた！'); luck(side, 'miss'); crashDamage(s, side, atk, id); endRampage(s, side, atk); return; }
+  // サイコフィールド：地面にいる相手へは先制技が効かない
+  if (s.field.terrain === 'Psychic' && def && !def.fainted && isGrounded(def) && priorityOf(s, side, atk, moveName) > 0 && (mv.category !== 'Status' || FOE_TARGET_STATUS().has(id))) { s.log.push('  しかしサイコフィールドに守られて効かなかった'); return; }
   if (mv.category === 'Status') {
     // いたずらごころで速くなった変化技はあくタイプに効かない／おうごんのからだは相手からの変化技を受けない
     if (def && !def.fainted && FOE_TARGET_STATUS().has(id)) {
@@ -2148,7 +2169,7 @@ function runMoveInner(s, side, moveName, flags) {
   if (SELF_AFTER[id] && !atk.fainted && !(sheer && Object.values(SELF_AFTER[id]).every(v => v > 0))) applyBoosts(s, side, atk, SELF_AFTER[id]);
   if (FOE_AFTER[id] && !def.fainted && curAbility(def) !== 'Shield Dust' && !sheer) applyBoosts(s, foe, def, FOE_AFTER[id], 'foe');
   if (SPIN.has(id) && !atk.fainted) { const sd = s.sides[side]; if (sd.sr || sd.spikes || sd.tspikes) { sd.sr = false; sd.spikes = 0; sd.tspikes = 0; s.log.push('  こちらの場のステルスロック・まきびし・どくびしが消えた'.replace('こちら', sideJa(side))); } }
-  if (RECHARGE.has(id) && !def.fainted) atk.recharge = true;
+  if (RECHARGE.has(id)) atk.recharge = true;
   tickRampage(s, side, atk, wasRampage);
   if (FORCE_OUT_HIT.has(id) && !def.fainted && !atk.fainted) { const fs = s.sides[foe]; const k = fs.team.findIndex((m, i) => !m.fainted && i !== fs.active); if (k >= 0) { s.log.push('  （ふきとばして強制交代：控えの先頭を出す想定）'); doSwitch(s, foe, k); } }
   if (!def.fainted && !atk.fainted && active(s, foe) === def && active(s, side) === atk && !def.itemGone && curItem(def) === 'Red Card') { const as = s.sides[side]; const k = as.team.findIndex((m, i) => !m.fainted && i !== as.active); if (k >= 0) { def.itemGone = true; s.log.push(`  ${monName(s, foe, def)}のレッドカード！`); doSwitch(s, side, k); return; } }
@@ -2181,6 +2202,8 @@ function statusMove(s, side, atk, def, id, mv, flags) {
     let frac = 0.5;
     if (['moonlight', 'morningsun', 'synthesis'].includes(id)) frac = s.field.weather === 'Sun' ? 2 / 3 : s.field.weather ? 0.25 : 0.5;
     if (id === 'shoreup' && s.field.weather === 'Sand') frac = 2 / 3;
+    if (atk.hp >= atk.maxHP) { s.log.push('  しかしHPが満タンで回復しなかった'); return; }
+    if (id === 'roost' && curTypes(atk).includes('Flying')) atk.roosted = true; // はねやすめ：そのターンはひこうタイプが消える
     heal(s, side, atk, Math.floor(atk.maxHP * frac), jaMove(mv.name)); return;
   }
   const bounce = !def.fainted && curAbility(def) === 'Magic Bounce' && !moveIgnoresAbility(atk) && (INFLICT[id] || FOE_STATUS_DROP[id] || ['stealthrock', 'spikes', 'taunt', 'encore'].includes(id));
@@ -2199,8 +2222,8 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (['reflect', 'lightscreen', 'auroraveil', 'tailwind'].includes(id) && sd[id] > 0) { s.log.push(`  しかし失敗した（${jaMove(mv.name)}はまだ残り${sd[id]}ターン続いている）`); return; }
   if (id === 'defog') {
     const gone = SCREEN_KEYS.filter(k => fsd[k] > 0).map(k => SCREEN_JA[k]); SCREEN_KEYS.forEach(k => { fsd[k] = 0; });
-    const hz = ['me', 'opp'].some(x => s.sides[x].sr || s.sides[x].spikes); ['me', 'opp'].forEach(x => { s.sides[x].sr = false; s.sides[x].spikes = 0; });
-    s.log.push(`  ${[gone.length ? `${side === 'me' ? '相手' : 'こちら'}の${gone.join('・')}が消えた` : '', hz ? 'お互いの場のステルスロック・まきびしが消えた' : ''].filter(Boolean).join('／') || '（消すものがなかった）'}`); return;
+    const hz = ['me', 'opp'].some(x => s.sides[x].sr || s.sides[x].spikes || s.sides[x].tspikes); ['me', 'opp'].forEach(x => { s.sides[x].sr = false; s.sides[x].spikes = 0; s.sides[x].tspikes = 0; });
+    s.log.push(`  ${[gone.length ? `${side === 'me' ? '相手' : 'こちら'}の${gone.join('・')}が消えた` : '', hz ? 'お互いの場のステルスロック・まきびし・どくびしが消えた' : ''].filter(Boolean).join('／') || '（消すものがなかった）'}`); return;
   }
   if (['reflect', 'lightscreen'].includes(id)) { sd[id] = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push(`  ${jaMove(mv.name)}を張った`); return; }
   if (id === 'auroraveil') { if (s.field.weather !== 'Snow') { s.log.push('  しかし雪でないので失敗'); return; } sd.auroraveil = curItem(atk) === 'Light Clay' ? 8 : 5; s.log.push('  オーロラベールを張った'); return; }
@@ -2215,6 +2238,7 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (id === 'rest') { if (atk.hp === atk.maxHP) { s.log.push('  しかしHPが満タン'); return; } atk.hp = atk.maxHP; atk.status = 'slp'; atk.sleep = 2; atk.toxN = 0; s.log.push(`  HPが全回復して眠った（2ターン動けない）`); return; }
   if (id === 'wish') { if (sd.wish) { s.log.push('  しかしうまくきまらなかった（ねがいごと待ち）'); return; } sd.wish = { t: 2, amt: Math.floor(atk.maxHP / 2) }; s.log.push('  ねがいごとをした（次のターンの終わりに回復）'); return; }
   if (id === 'endure') { flags.endure[side] = true; s.log.push('  こらえる体勢に入った'); return; }
+  if (id === 'destinybond' && atk.prevMove === 'Destiny Bond') { s.log.push('  しかし失敗した（連続では使えない）'); return; }
   if (id === 'destinybond') { flags.dbond[side] = true; atk.dbond = true; s.log.push('  相手をみちづれにしようとしている（次に自分が動くまで）'); return; }
   if (id === 'batonpass') { if (sd.team.some((m, i) => !m.fainted && i !== sd.active)) { sd.passBoosts = true; flags.pivot[side] = true; } else s.log.push('  しかし控えがいない'); return; }
   if (id === 'revivalblessing') { const k = sd.team.findIndex(m => m.fainted); if (k < 0) { s.log.push('  しかしうまくきまらなかった'); return; } const m = sd.team[k]; m.fainted = false; m.hp = Math.floor(m.maxHP / 2); s.log.push(`  ${jaSpecies(curSpecies(m))}がHP半分で復活した`); return; }
@@ -2251,7 +2275,7 @@ function statusMove(s, side, atk, def, id, mv, flags) {
   if (FOE_STATUS_DROP[id]) {
     const before = JSON.stringify(def.boosts); applyBoosts(s, other(side), def, FOE_STATUS_DROP[id], 'foe');
     // すてゼリフ：能力がひとつも下がらなかったら交代しない
-    if (id === 'partingshot') { if (JSON.stringify(def.boosts) !== before) flags.pivot[side] = true; else s.log.push('  しかし能力が下がらなかったので交代しない'); }
+    if (id === 'partingshot') { if (JSON.stringify(def.boosts) !== before || curAbility(def) === 'Mirror Armor') flags.pivot[side] = true; else s.log.push('  しかし能力が下がらなかったので交代しない'); }
     return;
   }
   if (PIVOT.has(id)) { flags.pivot[side] = true; return; }
@@ -2285,7 +2309,8 @@ function endOfTurn(s) {
     if (mon.encore > 0) mon.encore--;
   }
   for (const side of order) for (const k of ['reflect', 'lightscreen', 'auroraveil', 'tailwind']) if (s.sides[side][k] > 0 && --s.sides[side][k] === 0) s.log.push(`${side === 'me' ? 'こちら' : '相手'}の${SCREEN_JA[k]}が消えた`);
-  if (s.field.trickRoom > 0) s.field.trickRoom--;
+  for (const x of ['me', 'opp']) for (const m of s.sides[x].team) if (m.roosted) m.roosted = false;
+  if (s.field.trickRoom > 0 && --s.field.trickRoom === 0) s.log.push('トリックルームが解除された');
   if (s.field.weatherT > 0 && --s.field.weatherT === 0) { s.log.push(`天気（${WEATHER_JA[s.field.weather]}）がおさまった`); s.field.weather = ''; }
   if (s.field.terrainT > 0 && --s.field.terrainT === 0) { s.log.push(`${TERRAIN_JA[s.field.terrain]}が消えた`); s.field.terrain = ''; }
 }
@@ -2373,8 +2398,10 @@ function resolve1(prev, acts) {
   if (!prev.pending) for (const side of ['me', 'opp']) {
     const a = acts[side]; if (a?.type !== 'move' || !a.move) continue;
     const idx = prev.sides[side].active, u = s.ppUsed[side][idx] || (s.ppUsed[side][idx] = {});
+    const pm = prev.sides[side].team[idx]; if (pm && (pm.recharge || pm.charging || pm.rampage > 0)) continue; // 反動・ため・あばれる中はPPを使わない
     if ((u[a.move] || 0) >= movePP(a.move)) { ppOut.push(`（${sideJa(side)}の${jaMove(a.move)}はPP切れ → わるあがき）`); acts[side] = { ...a, move: 'Struggle' }; continue; }
-    u[a.move] = (u[a.move] || 0) + 1;
+    const foeM = prev.sides[other(side)].team[prev.sides[other(side)].active];
+    u[a.move] = (u[a.move] || 0) + (foeM && !foeM.fainted && curAbility(foeM) === 'Pressure' ? 2 : 1); // プレッシャー：PPを2使う
   }
   if (prev.pending) {
     const sw = Object.keys(prev.pending); for (const side of sw) doSwitch(s, side, acts[side].to, false); entryBoth(s, sw);
@@ -2416,6 +2443,7 @@ function resolve1(prev, acts) {
   // 相手が失敗した技（ふいうちの空振り等）を3ターン覚えておく（決め打ちモードの相手は、しばらく同じ失敗をしない）
   { const of = {}; for (const [k, v] of Object.entries(prev.oppFail || {})) if (v > 1) of[k] = v - 1;
     const L = s.log.filter(l => typeof l === 'string'); L.forEach((l, i) => { const m = l.match(/^相手の.+?の(.+)！$/); if (m && /^\s+しかし(うまくきまらなかった|失敗|効かなかった)/.test(L[i + 1] || '')) of[m[1]] = 3; });
+    if (s.sides.opp.active !== prev.sides.opp.active) for (const k in of) delete of[k]; // 交代したら忘れる（別のポケモンには関係ない）
     if (Object.keys(of).length) s.oppFail = of; else delete s.oppFail; }
   { const st = progressKey(s) === progressKey(prev) ? (prev.stall || 0) + 1 : 0; if (st) s.stall = st; else delete s.stall; }
   for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side] && !flags.exited?.[side] && s.sides[side].active === startActive[side];
@@ -2457,10 +2485,18 @@ function moveOptions(s, side, override = null) {
       if (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).some(v => v < 0)) score -= 3;
     } else {
       const physFoe = (() => { try { const st = calcMon(s, other(side), def).stats; return st.atk >= st.spa; } catch { return true; } })();
-      if (SETUP[id]) { score = threat < 0.4 ? 70 : threat < 0.7 ? 35 : 5; why = threat < 0.4 ? '余裕があるので積み技' : '積み技を使う余裕なし'; }
-      else if (RECOVER.has(id)) { score = atk.hp < atk.maxHP * 0.55 && threat < 0.5 ? 75 : 5; why = '回復'; }
+      if (SETUP[id]) {
+        const up = Object.entries(SETUP[id]).filter(([, v]) => v > 0).map(([k]) => k);
+        const useful = up.filter(k => atk.boosts[k] < 6 && (k === 'def' ? physFoe : k === 'spd' ? !physFoe : true));
+        score = !useful.length ? 0 : threat < 0.4 ? 70 : threat < 0.7 ? 35 : 5;
+        why = !useful.length ? (up.every(k => atk.boosts[k] >= 6) ? 'もう上がらない' : '相手に合わない積み技') : threat < 0.4 ? '余裕があるので積み技' : '積み技を使う余裕なし';
+      }
+      else if (RECOVER.has(id)) { score = atk.hp >= atk.maxHP ? 0 : atk.hp < atk.maxHP * 0.55 && threat < 0.5 ? 75 : 5; why = atk.hp >= atk.maxHP ? 'HP満タン' : '回復'; }
       else if (PROTECT.has(id)) { score = 8; why = '様子見'; }
-      else if (id === 'stealthrock' || id === 'spikes') { score = s.sides[other(side)].sr && id === 'stealthrock' ? 0 : threat < 0.6 ? 55 : 25; why = '設置'; }
+      else if (id === 'stealthrock' || id === 'spikes' || id === 'toxicspikes') {
+        const fs = s.sides[other(side)], full = id === 'stealthrock' ? fs.sr : id === 'spikes' ? fs.spikes >= 3 : (fs.tspikes || 0) >= 2;
+        score = full ? 0 : threat >= 1 ? 5 : threat < 0.6 ? 55 : 25; why = full ? 'もう置いてある' : '設置';
+      }
       else if (INFLICT[id]) {
         const st = INFLICT[id]; const ok = canInflict(def, st, id);
         score = !ok ? 0 : st === 'slp' ? 80 : st === 'brn' ? (physFoe ? 70 : 30) : st === 'par' ? (!iAmFaster ? 60 : 30) : 45;
@@ -2468,7 +2504,9 @@ function moveOptions(s, side, override = null) {
       }
       else if (id === 'trickroom') { score = !iAmFaster && !s.field.trickRoom ? 65 : 5; why = '素早さ逆転'; }
       else if (id === 'tailwind') { score = !iAmFaster && !s.sides[side].tailwind ? 55 : 5; why = '素早さ逆転'; }
-      else if (['reflect', 'lightscreen', 'auroraveil'].includes(id)) { score = 40; why = '壁'; }
+      else if (['reflect', 'lightscreen', 'auroraveil'].includes(id)) { const up = s.sides[side][id] > 0 || (id === 'auroraveil' && s.field.weather !== 'Snow'); score = up ? 0 : (id === 'reflect' ? (physFoe ? 45 : 10) : id === 'lightscreen' ? (physFoe ? 10 : 45) : 45); why = up ? (s.sides[side][id] > 0 ? 'もう張ってある' : '雪でないと失敗') : '壁'; }
+      else if (WEATHER_MOVE[id] && s.field.weather === WEATHER_MOVE[id]) { score = 0; why = 'もうその天気'; }
+      else if (TERRAIN_MOVE[id] && s.field.terrain === TERRAIN_MOVE[id]) { score = 0; why = 'もうそのフィールド'; }
       else if (FOE_STATUS_DROP[id]) { score = 30; why = '能力ダウン'; }
       else if (id === 'yawn') { score = !def.yawn && canInflict(def, 'slp', id) ? 50 : 0; why = 'ねむけ'; }
       else if (id === 'substitute') { score = !atk.sub && threat < 0.25 ? 45 : 5; why = 'みがわり'; }
