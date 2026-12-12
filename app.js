@@ -520,8 +520,12 @@ function calcMoveList(c) {
   const u = usageById[toID(c.atk.species)];
   const names = [];
   const add = (n, tag) => { if (n && !names.some(x => x.n === n)) names.push({ n, tag }); };
+  // マイパーティから選んだポケモン（同じポケモン・同じ技）なら、登録した技を上に並べる
+  const own = (c.atk.moves || []).filter(Boolean);
+  const fromTeam = own.length && getTeam().some(t => t && t.species === c.atk.species && own.every(n => t.moves.includes(n)));
+  if (fromTeam) for (const n of own) add(n, `マイパーティの技${u?.moves.find(m => m.name === n) ? `（採用率${u.moves.find(m => m.name === n).pct}%）` : ''}`);
   for (const m of u?.moves || []) add(m.name, `${m.pct}%`);
-  for (const n of c.atk.moves || []) add(n, '登録技');
+  for (const n of own) add(n, '登録技');
   for (const n of c.extra || []) add(n, '追加');
   // 覚える技で一番ダメージが入る技（一覧に無ければ）
   let best = null, shown = 0;
