@@ -649,7 +649,7 @@ function renderSetup() {
   const app = document.getElementById('app');
   const q = (app.dataset.q || ''), qm = (app.dataset.qm || '');
   const ranked = USAGE.pokemon;
-  const search = qq => qq ? ranked.filter(u => norm(jaSpecies(u.name)).includes(norm(qq)) || (toID(qq) && toID(u.name).includes(toID(qq)))) : ranked.slice(0, 30);
+  const search = qq => qq ? ranked.filter(u => norm(jaSpecies(u.name)).includes(norm(qq)) || (toID(qq) && toID(u.name).includes(toID(qq)))).slice(0, 40) : ranked.slice(0, 30);
   const filtered = search(q), filteredMe = search(qm);
   const oppIds = setup.opp.map(o => toID(o.species));
   const myFree = setup.myPick.map((p, k) => typeof p === 'object' ? { p, k } : null).filter(Boolean);
@@ -664,14 +664,14 @@ function renderSetup() {
       <div class="small muted">マイパーティから</div>
       <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}${setup.myPick.includes(i) ? `<b>${pickNo(i)}</b>` : ''} ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
       <div class="small muted" style="margin-top:8px">パーティ外のポケモンで試す（使用率一覧・よく使われる型で入る）</div>
-      <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? '検索結果' : '使用率トップ30'}</span></div>
-      <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${x ? `<b>${x.k + 1}</b>` : ''}${esc(jaSpecies(u.name))}</span>`; }).join('')}</div>
+      <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? `検索結果 ${filteredMe.length}件${filteredMe.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
+      <div class="chips" style="margin-top:8px">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${x ? `<b>${x.k + 1}</b>` : ''}${esc(jaSpecies(u.name))}</span>`; }).join('')}</div>
     </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h3>相手の選出の想定（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
         <button id="s-rand" type="button" title="${setup.opp.length && setup.opp.length < RULE.pickSize ? '選んだポケモンとよく一緒に使われ、弱点を補えるポケモンを入れます' : '使用率トップ30からランダムに選びます'}">🎲 ${setup.opp.length && setup.opp.length < RULE.pickSize ? '相性補完で残りを埋める' : setup.opp.length ? 'ランダムに選び直す' : 'ランダムに選ぶ'}</button></div>
-      <div class="row"><input id="s-q" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(q)}" style="flex:1"><span class="muted small">${q ? '検索結果' : '使用率トップ30'}</span></div>
-      <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
+      <div class="row"><input id="s-q" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(q)}" style="flex:1"><span class="muted small">${q ? `検索結果 ${filtered.length}件${filtered.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
+      <div class="chips" style="margin-top:8px">${filtered.map(u => `<span class="chip ${oppIds.includes(toID(u.name)) ? 'sel' : ''}" data-n="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${esc(jaSpecies(u.name))}</span>`).join('')}</div>
     </div>
   </div>
   ${setup.myPick.length ? `<h3 style="margin-top:16px">こちらの選出の型（並び順＝出す順）</h3>
