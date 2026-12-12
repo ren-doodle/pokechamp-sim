@@ -328,7 +328,7 @@ function renderTitle() {
     <div class="sub">シングル 6→3 ／ 相手の動きを想定してターンを進める“机上対戦”</div>
     <div class="menu">
       ${(() => {
-        const B = getBattle(); if (!B) return '<button class="primary" id="t-new">▶ シミュレーションを始める</button>';
+        const B = getBattle(); if (!B) return getTeam().some(Boolean) ? '<button class="primary" id="t-new">▶ シミュレーションを始める</button>' : '<button class="primary" id="t-team0">① まずマイパーティを作る</button><button id="t-new">▶ シミュレーションを始める</button>';
         const h = B.history[B.cur] || B.history[B.history.length - 1];
         const nm = side => h.sides[side].team.map(m => jaSpecies(m.set.species)).join('・');
         return `<button class="primary" id="t-battle">▶ 続きから<div class="small" style="font-weight:400;opacity:.85">${esc(nm('me'))} vs ${esc(nm('opp'))}／${esc(h.label)}${h.over ? '（決着済み）' : ''}</div></button>
@@ -348,6 +348,7 @@ function renderTitle() {
     </div>
   </div>`;
   const tb = app.querySelector('#t-battle'); if (tb) tb.onclick = () => go('battle');
+  const t0b = app.querySelector('#t-team0'); if (t0b) t0b.onclick = () => go('team');
   app.querySelector('#t-new').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュを終了して、新しく始めますか？（選出画面へ進みます。パーティと選出の設定は残ります）')) return;
     localStorage.removeItem(K('battle')); go('setup');
@@ -365,8 +366,8 @@ function renderTeam() {
   const dupItems = items.filter((x, i) => items.indexOf(x) !== i);
   const app = document.getElementById('app');
   app.innerHTML = `
-    <div class="row" style="justify-content:space-between"><h2>マイパーティ（${RULE.teamSize}体）</h2>
-      ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
+    <div class="row" style="justify-content:space-between"><h2>マイパーティ（${team.filter(Boolean).length}/${RULE.teamSize}体）</h2>
+      ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', 'H＝HP　A＝こうげき　B＝ぼうぎょ　C＝とくこう　D＝とくぼう　S＝すばやさ', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
     ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
     <div class="grid teamgrid">${team.map((s, i) => teamCard(s, i)).join('')}</div>`;
   team.forEach((s, i) => bindTeamCard(i));
@@ -430,7 +431,7 @@ function teamCard(s, i) {
       <div style="flex:1"><input class="t-species" data-i="${i}" value="${esc(jaSpecies(s.species))}">
       <div>${typesHTML(s.species)} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <div class="grid" style="gap:4px">
-        <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">よく使われる型</button>
+        <button class="t-usage small" ${u ? '' : 'disabled'} title="使用率1位の型（特性・持ち物・性格・能力ポイント・技）を入れる">定番の型</button>
         <button class="t-clear small danger">外す</button></div>
     </div>
     <div class="kv">
@@ -444,7 +445,7 @@ function teamCard(s, i) {
     </div>
     ${presetHTML()}
     <label>技</label>
-    <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="t-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}（クリックで候補）">`).join('')}</div>
+    <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="t-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}">`).join('')}</div>
     ${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（特性 ${esc(jaAbility(Object.values(gen.species.get(toID(mega))?.abilities || {})[0]))}）</div>` : ''}
   </div>`;
 }
@@ -542,7 +543,7 @@ function calcSideHTML(c, role) {
     <div class="head">${spriteHTML(calcSpecies(x))}
       <div style="flex:1"><input class="c-species" value="${esc(jaSpecies(x.species))}">
       <div>${typesHTML(calcSpecies(x))} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
-      <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>よく使われる型</button>
+      <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>定番の型</button>
     </div>
     ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>${x.mega ? '✓ メガシンカ後で計算' : 'メガシンカ前で計算（押すとメガ）'}</span><span class="small">${esc(jaSpecies(mega))}</span></label>` : ''}
     <div class="kv">
@@ -657,7 +658,7 @@ function renderSetup() {
       <h3>こちらの選出（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
       <div class="small muted">マイパーティから</div>
       <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}${setup.myPick.includes(i) ? `<b>${pickNo(i)}</b>` : ''} ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<span class="muted small">（未登録）</span>'}</div>
-      <div class="small muted" style="margin-top:8px">使用率一覧から（よく使われる型で入る）</div>
+      <div class="small muted" style="margin-top:8px">パーティ外のポケモンで試す（使用率一覧・よく使われる型で入る）</div>
       <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? '検索結果' : '使用率トップ30'}</span></div>
       <div class="chips" style="margin-top:8px;max-height:220px;overflow:auto">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}</span>${spriteHTML(u.name, 'small')}${x ? `<b>${x.k + 1}</b>` : ''}${esc(jaSpecies(u.name))}</span>`; }).join('')}</div>
     </div>
@@ -673,7 +674,7 @@ function renderSetup() {
   <h3 style="margin-top:16px">相手の型（使用率データから選択・初期値は最多の型）</h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
   <h3 style="margin-top:16px">相性早見表（こちら${team.filter(Boolean).length + myFree.length}体 × 想定した相手）</h3>
-  ${noteHTML('表の見方', ['与＝こちらの一番強い技で、相手HPを何%削れるか', '被＝相手の一番強い技で、こちらが何%削られるか', '速＝どちらが先に動くか（◯＝こちらが先、×＝相手が先、同速もあり。カッコ内は素早さ）', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
+  ${noteHTML('表の見方', ['与＝こちらの一番強い技で、相手HPを何%削れるか', '被＝相手の一番強い技で、こちらが何%削られるか', '速＝どちらが先に動くか（◯＝こちらが先、×＝相手が先、同速もあり。カッコ内は素早さ）', '緑のマス＝こちらが有利（先に倒せる）、赤のマス＝こちらが不利', `ダメージは${modeLabel()}・メガシンカ前の状態で計算`])}
   ${matrixHTML(team, setup)}
   ${(() => {
     const ready = setup.myPick.length && setup.opp.length, vs = `${setup.myPick.length || '?'} vs ${setup.opp.length || '?'}`;
@@ -682,16 +683,16 @@ function renderSetup() {
       <div class="mc-title">▶ 自分で進める</div>
       <div class="mc-desc">1ターンずつ、こちらと相手の行動を選んで進めます。</div>
       <div class="mc-spacer"></div>
-      <button class="primary mc-btn" id="s-start" ${ready ? '' : 'disabled'}>${vs} でシミュを始める</button>
+      <button class="primary mc-btn" id="s-start" ${ready ? '' : 'disabled'}>${ready ? `${vs} でシミュを始める` : 'まず両方のポケモンを選んでください'}</button>
       ${getBattle() ? '<div class="mc-note">※進行中のシミュは上書きされます</div>' : ''}
     </div>
     <div class="modecard ai">
       <div class="mc-title">🧠 自動で決着まで（勝敗予測）</div>
       <div class="mc-desc">お互いが最善手を選び続けたら、どちらが勝つかを最後まで計算します。</div>
       <label class="mc-opt">読みの深さ ${depthSelect()}</label>
-      <button class="primary mc-btn" id="s-solve" ${ready ? '' : 'disabled'}>${vs} の勝敗を予測する</button>
+      <button class="primary mc-btn" id="s-solve" ${ready ? '' : 'disabled'}>${ready ? `${vs} の勝敗を予測する` : 'まず両方のポケモンを選んでください'}</button>
     </div></div>
-    ${ready ? '' : '<div class="mc-note" style="text-align:center">こちらと相手のポケモンを1体以上選ぶと押せます</div>'}`;
+    `;
   })()}
   <div id="s-solve-out"></div>`;
   { const b = app.querySelector('#s-solve'); if (b) b.onclick = () => { b.disabled = true; runSolver(app.querySelector('#s-solve-out'), initialState(team, setup)).finally(() => { b.disabled = false; }); }; }
@@ -980,16 +981,16 @@ function solveResultHTML(res) {
   const rows = res.line.slice(1).map(x => {
     const alt = side => x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
-    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり/.test(l))
+    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり|状態になった/.test(l))
       .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
     return `<tr><td class="small">${esc(x.state.label)}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
       <td class="small">${ev.length ? ev.map(e => `<div>${esc(e)}</div>`).join('') : '<span class="muted">—</span>'}
         <div class="muted" style="margin-top:3px">こちら：${hpTxt(x.state, 'me')}<br>相手：${hpTxt(x.state, 'opp')}</div></td></tr>`;
   }).join('');
   return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
-    <table class="moves solve"><tr><th>手順</th><th>こちらの行動</th><th>相手の行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
+    <table class="moves solve"><tr><th>手順</th><th>こちらが選んだ行動</th><th>相手が選んだ行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
     ${noteHTML('表の見方と計算の前提', [
-      '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
+      '選んだ行動でも、ひるみ等で実際には出なかった場合は「起きたこと」に書かれる', '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
       '残りHPの太字＝場に出ているポケモン、×＝ひんし',
       `ダメージは${modeLabel()}`,
       ...RANDOM_NOTES,
@@ -1007,6 +1008,7 @@ async function runSolver(el, s0, before = null) {
   try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }); }
   catch (e) { console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
   el.innerHTML = solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
+  { const r = el.querySelector('.result'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
     // before＝シミュ途中から読んだ場合、その局面までの履歴と選択を前に付ける
@@ -1219,7 +1221,7 @@ function doSwitch(s, side, to) {
 function doMega(s, side) {
   const mon = active(s, side);
   mon.mega = true; s.megaUsed[side] = true;
-  s.log.push(`${monName(s, side, mon)}にメガシンカした！（特性：${jaAbility(curAbility(mon))}）`);
+  s.log.push(`${sideJa(side)}の${jaSpecies(mon.set.species)}は${jaSpecies(curSpecies(mon))}にメガシンカした！（特性：${jaAbility(curAbility(mon))}）`);
   entryAbility(s, side, mon, active(s, other(side)));
 }
 const canMega = (s, side) => { const m = active(s, side); return m && !m.mega && !s.megaUsed[side] && !!megaForm(m.set) && !m.itemGone; };
@@ -1439,7 +1441,7 @@ function resolve1(prev, acts) {
   }
   if (prev.pending) {
     for (const side of Object.keys(prev.pending)) doSwitch(s, side, acts[side].to);
-    s.label = `${prev.turn}T後 交代`; s.pending = null; settle(s); return s;
+    s.label = `${prev.turn}ターン目のあと 交代`; s.pending = null; settle(s); return s;
   }
   s.turn = prev.turn + 1; s.label = `${s.turn}ターン目`;
   s.log.push(`―― ${s.turn}ターン目 ――`);
@@ -1587,7 +1589,7 @@ function renderBattle() {
     for (const x of ['me', 'opp']) if (acts[x].type === 'move' && acts[x].mega && canMega(sim, x)) active(sim, x).mega = true;
     const { movers, info } = order(sim, acts);
     firstTxt = movers.length === 2 ? `<div class="first" style="color:var(--${movers[0] === 'me' ? 'me' : 'opp'})">${sideJa(movers[0])}が先に動く</div>
-      <div class="speed">S ${info.me.spe} vs ${info.opp.spe}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（こちら先攻として計算）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
+      <div class="speed">素早さ ${info.me.spe} vs ${info.opp.spe}${['me', 'opp'].some(x => acts[x].type === 'move' && acts[x].mega && canMega(s, x)) ? '（メガ後）' : ''}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（こちら先攻として計算）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
       : sw.length ? `<div class="speed">交代が先に行われる</div>` : '';
   }
   app.innerHTML = `
@@ -1821,7 +1823,8 @@ function actionsHTML(s0, plan) {
       const dm = displayMoves(s, side);
       const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
       const opts = dm.names.map(n => byName[n]).filter(Boolean);
-      h += `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}へ</th><th class="num">確定数</th><th>判断</th></tr>`;
+      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
+        + `<table class="moves"><tr><th></th><th>技</th><th>採用率</th><th>${esc(jaSpecies(curSpecies(foe)))}へ</th><th class="num">確定数</th><th>判断</th></tr>`;
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;
         const i = o.info;
@@ -1847,7 +1850,7 @@ function actionsHTML(s0, plan) {
     const foeMove = !s.pending && foeAct?.type === 'move' ? foeAct.move : null;
     const sw = switchOptions(s, side, foeMove);
     if (sw.length) {
-      h += `<h3 style="margin-top:10px">${s.pending ? '交代先を選ぶ' : '交代'}</h3><table class="moves">
+      h += `<h3 style="margin-top:10px">${s.pending ? '交代先を選ぶ' : '交代'}</h3><table class="moves swtbl">
         <tr><th></th><th>控え</th><th>受けるダメージ${foeMove ? `（${esc(jaMove(foeMove))}）` : ''}</th><th>交代後の最大打点</th></tr>`;
       sw.forEach((o, k) => {
         const sel = p.type === 'switch' && p.to === o.idx;

@@ -1,7 +1,7 @@
 :root{
   --bg:#0f1420; --panel:#182033; --panel2:#202a42; --line:#2d3a58; --text:#e8ecf5; --muted:#93a0bd;
   --me:#3b82f6; --opp:#ef4444; --good:#22c55e; --warn:#f59e0b; --accent:#a78bfa;
-  --field:#0c1120; --track:#0b0f19; --topbar:#0b0f19ee; --on-accent:#141024;
+  --field:#0c1120; --track:#0b0f19; --topbar:#0b0f19; --on-accent:#141024;
   --sel-me:#14243f; --sel-opp:#3b1620; --row-sel:#2a2350; --row-hover:#222b45;
   --good-bg:#123222; --bad-bg:#3a1515; --ko:#fca5a5; --warn-bg:#3a2a0b; --warn-line:#7c5a12; --warn-text:#fde68a;
   --radius:12px; --gap:12px; --pad:12px; --shadow:none; --font:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
@@ -158,7 +158,7 @@ a{color:var(--link,#93c5fd)}
 [data-theme=dark]{
   --bg:#0c0c0f; --panel:#15161a; --panel2:#1d1e23; --line:#2a2b31; --text:#ececf1; --muted:#8c8d98;
   --me:#4c8dff; --opp:#ff5c5c; --good:#3ecf74; --warn:#e8a93a; --accent:#8b7bff;
-  --field:#101115; --track:#0e0f12; --topbar:#0c0c0fdd; --on-accent:#fff;
+  --field:#101115; --track:#0e0f12; --topbar:#0c0c0f; --on-accent:#fff;
   --sel-me:#16233d; --sel-opp:#3a1a1d; --row-sel:#211f38; --row-hover:#1b1c22;
   --good-bg:#12291c; --bad-bg:#301619; --ko:#ff8f8f;
   --radius:10px; --gap:16px; --pad:16px; --shadow:none; --link:#9db6ff;
@@ -203,7 +203,7 @@ a{color:var(--link,#93c5fd)}
   table.moves th,table.moves td{padding:3px 3px}
   table.moves .type{display:block;width:max-content;margin-bottom:1px;font-size:9px}
   table.moves .dmgbar{min-width:60px}
-  table.moves:not(.solve) th:nth-child(3),table.moves:not(.solve) td:nth-child(3),table.moves:not(.solve) th:nth-child(6),table.moves:not(.solve) td:nth-child(6){display:none}
+  table.moves:not(.solve):not(.swtbl) th:nth-child(3),table.moves:not(.solve):not(.swtbl) td:nth-child(3),table.moves:not(.solve):not(.swtbl) th:nth-child(6),table.moves:not(.solve):not(.swtbl) td:nth-child(6){display:none}
   table.moves td .small{display:block;font-size:10px}  /* 採用率の列はスマホでは省略 */
   .kv{grid-template-columns:62px minmax(0,1fr)}
   h1{font-size:28px}
@@ -256,3 +256,9 @@ a{color:var(--link,#93c5fd)}
 .note summary::-webkit-details-marker{display:none}
 .note[open] summary{color:var(--text)}
 .note ul{margin:6px 0 0;padding:8px 10px 8px 26px;background:var(--panel2);border-radius:8px;line-height:1.7}
+/* 名前や技名を途中で折らない */
+.moves td:nth-child(2),.chip,.solve b,.menu button .small{word-break:keep-all;overflow-wrap:anywhere}
+@media (max-width:700px){
+  #rulebadge{font-size:10px;line-height:1.3}
+  .chips[style*="max-height"]{max-height:none!important}
+}
