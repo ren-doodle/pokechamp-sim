@@ -982,6 +982,12 @@ function renderCalc() {
 }
 
 // ================================================================ 選出・相手の想定
+// 選出画面で変えた技（この選出だけ。マイパーティ自体は変えない）。ポケモンが入れ替わっていたら無効
+function partyMoves(setup, ti, mon) {
+  const o = setup.myMoves?.[ti];
+  return o && o.species === mon.species && Array.isArray(o.moves) ? [0, 1, 2, 3].map(k => o.moves[k] || '') : [0, 1, 2, 3].map(k => mon.moves[k] || '');
+}
+const withPartyMoves = (setup, ti, mon) => ({ ...clone(mon), moves: partyMoves(setup, ti, mon) });
 function getSetup() {
   const s = load('setup', null), team = getTeam();
   const ok = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
@@ -1025,7 +1031,7 @@ function renderSetup() {
     </div>
   </div>
   ${setup.myPick.length ? `<h3 class="sec me">こちらの${setup.myPick.length}体<span class="small muted">（並び順＝出す順）</span></h3>
-  <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k, p) : '').join('')}</div>` : ''}
+  <div class="grid teamgrid">${setup.myPick.map((p, k) => typeof p === 'object' ? oppCard(p, k, true) : team[p] ? partyPickCard(team[p], k, p, setup) : '').join('')}</div>` : ''}
   <h3 class="sec opp">相手の${setup.opp.length || ''}体<span class="small muted">（最初は一番使われている型）</span></h3>
   <div class="grid teamgrid">${setup.opp.map((o, i) => oppCard(o, i)).join('') || '<div class="muted">相手のポケモンを選ぶとここに型が出ます</div>'}</div>
   ${(() => {
@@ -1088,11 +1094,13 @@ function renderSetup() {
   setup.opp.forEach((o, i) => bindOppCard(setup, i));
   myFree.forEach(x => bindOppCard(setup, x.k, true));
   app.querySelectorAll('.go-team').forEach(b => b.onclick = () => go('team'));
-  // こちらの3体：技をその場で変える（マイパーティに保存）
+  // こちらの3体：技をこの選出だけ変える（マイパーティは変えない）
   app.querySelectorAll('.card[data-ti]').forEach(card => {
-    const ti = +card.dataset.ti, team = getTeam(), m = team[ti]; if (!m) return;
-    const a = [0, 1, 2, 3].map(k => m.moves[k] || '');
-    bindPick4(card, usageById[toID(m.species)], () => a, () => { m.moves = a; save('team', team); renderSetup(); });
+    const ti = +card.dataset.ti, m = team[ti]; if (!m) return;
+    const a = partyMoves(setup, ti, m), base = [0, 1, 2, 3].map(k => m.moves[k] || '');
+    const put = v => { setup.myMoves = { ...(setup.myMoves || {}) }; if (!v || v.join('|') === base.join('|')) delete setup.myMoves[ti]; else setup.myMoves[ti] = { species: m.species, moves: v }; save('setup', setup); renderSetup(); };
+    bindPick4(card, usageById[toID(m.species)], () => a, () => put(a));
+    const rs = card.querySelector('.pp-reset'); if (rs) rs.onclick = () => put(null);
   });
   app.querySelector('#s-rand').onclick = () => {
     const n = setup.opp.length;
@@ -1161,8 +1169,9 @@ function oppDefaultSet(name) {
   s.pick4 = defaultPick4(s);
   return s;
 }
-// マイパーティから選んだポケモンの型（技はここで変えられる＝マイパーティに保存。ほかはマイパーティ画面で）
-function partyPickCard(s, k, ti) {
+// マイパーティから選んだポケモンの型（技はこの選出だけ変えられる。ほかはマイパーティ画面で）
+function partyPickCard(base, k, ti, setup) {
+  const s = withPartyMoves(setup, ti, base), changed = s.moves.join('|') !== [0, 1, 2, 3].map(j => base.moves[j] || '').join('|');
   const st = statsOf(s), mega = megaForm(s), stM = mega ? statsOf(s, true) : null;
   const line = x => STATS.map(q => `${STAT_S[q]}${x?.[q] ?? '-'}`).join(' ');
   return `<div class="card mine" data-ti="${ti}">
@@ -1177,7 +1186,7 @@ function partyPickCard(s, k, ti) {
     </div>
     <div class="small"><b>実数値</b> ${line(st)}</div>
     ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
-    ${pick4HTML(s, usageById[toID(s.species)] || { moves: [] }, 'party')}
+    ${pick4HTML(s, usageById[toID(s.species)] || { moves: [] }, 'party', changed)}
   </div>`;
 }
 function oppCard(o, i, mine = false) {
@@ -1214,16 +1223,16 @@ function pick4CloseHTML(p, u) {
     <div class="chips">${rest.map(m => { const near = p.filter(Boolean).length === 4 && m.pct >= m4 - 10; return `<button type="button" draggable="true" class="chip o-pick-swap ${near ? 'near' : ''}" data-from="${esc(low || '')}" data-to="${esc(m.name)}">${esc(jaMove(m.name))} ${m.pct}%${near ? '<span class="near-tag">採用率が近い</span>' : ''}</button>`; }).join('')}</div></div>`;
 }
 // mode：'opp'＝相手の想定／'party'＝マイパーティ（技そのものを変える）／'free'＝パーティ外から試すこちらのポケモン
-function pick4HTML(o, u, mode = 'opp') {
+function pick4HTML(o, u, mode = 'opp', changed = false) {
   const mineSpecies = mode === 'opp' ? null : o.species;
   const p = mode === 'party' ? [0, 1, 2, 3].map(k => o.moves[k] || '') : o.pick4 || ['', '', '', ''], on = p.some(Boolean);
   // マイパーティ：採用率に無い技（覚える技すべて）も選べるように
   const used = new Set(u.moves.map(m => m.name));
   const others = mineSpecies ? (learnable(mineSpecies) || ALL_MOVES).filter(n => !used.has(n)).sort((a, b) => jaMove(a).localeCompare(jaMove(b), 'ja')) : [];
   const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${others.length ? `<optgroup label="ほかの覚える技">${others.map(n => `<option value="${esc(n)}" ${p[k] === n ? 'selected' : ''}>${esc(jaMove(n))}</option>`).join('')}</optgroup>` : p[k] && !used.has(p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
-  return `<div class="pick4"><div class="pick4-head">${mode === 'party' ? '<b>技</b> <span class="small muted">変えるとマイパーティにも保存</span>' : mode === 'free' ? `<b>技</b> <span class="small muted">${on ? '決めた技で対戦' : '技を決めないと、採用率TOP10を全部持っている扱い'}</span>` : `<b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span>`}</div>
+  return `<div class="pick4"><div class="pick4-head">${mode === 'party' ? `<b>技</b> <span class="small muted">${changed ? 'この選出だけ変更中（マイパーティはそのまま）' : 'この選出だけ変えられる（マイパーティはそのまま）'}</span>` : mode === 'free' ? `<b>技</b> <span class="small muted">${on ? '決めた技で対戦' : '技を決めないと、採用率TOP10を全部持っている扱い'}</span>` : `<b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span>`}</div>
     <div class="pick4-grid">${[0, 1, 2, 3].map(k => `<div class="pick4-slot" data-slot="${k}">${sel(k)}</div>`).join('')}</div>${pick4CloseHTML(p, u)}
-    ${mode === 'party' || [0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
+    ${mode === 'party' ? (changed ? '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small pp-reset">マイパーティの技に戻す</button></div>' : '') : [0, 1, 2, 3].every(k => p[k] === (u.moves[k]?.name || '')) ? '' : '<div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つに戻す</button></div>'}
     ${noteHTML('技の選び方', ['「採用率が近い」＝4番目に多い技と採用率の差が10ポイント以内。どちらを持っている型もほぼ同じくらいいるので、入れ替えて勝率を比べるのがおすすめ', '下の「ほかの技」を押すと、選んだ中で一番採用率の低い技と入れ替わる（空いている欄があればそこに入る）', 'パソコンでは、下の技を上の欄にドラッグして入れ替えもできる'])}</div>`;
 }
 function bindOppCard(setup, i, mine = false) {
@@ -1263,7 +1272,7 @@ function duel(st, me, op) {
   return { give, take, ms, os, n, m, first, v };
 }
 function matrixHTML(team, setup) {
-  const mine = [...team.filter(Boolean), ...setup.myPick.filter(p => typeof p === 'object').map(oppAsSet)];
+  const mine = [...team.map((m, i) => m && withPartyMoves(setup, i, m)).filter(Boolean), ...setup.myPick.filter(p => typeof p === 'object').map(oppAsSet)];
   if (!setup.opp.length || !mine.length) return '<div class="muted small">（相手を選ぶと表示）</div>';
   const st = newState(mine, setup.opp.map(oppAsSet));
   const LBL = { good: '有利', even: '五分', bad: '不利' };
@@ -1318,7 +1327,7 @@ function newState(myTeam, oppTeam) {
   };
 }
 function initialState(team, setup) {
-  const my = setup.myPick.map(p => typeof p === 'object' ? { fixed: false, ...oppAsSet(p) } : { ...clone(team[p]), fixed: true });
+  const my = setup.myPick.map(p => typeof p === 'object' ? { fixed: false, ...oppAsSet(p) } : { ...withPartyMoves(setup, p, team[p]), fixed: true });
   const opp = setup.opp.map(oppAsSet);
   const s = newState(my, opp);
   s.log.push(`バトル開始！ ${jaSpecies(my[0].species)} vs ${jaSpecies(opp[0].species)}`);
