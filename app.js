@@ -292,11 +292,11 @@ function patchNotesHTML() {
   const notes = [...Object.values(PATCH.abilityMods || {}), ...Object.values(PATCH.learnsetRemove || {}), ...Object.values(PATCH.learnsetAdd || {})].map(v => v.note).filter(Boolean);
   const auto = AUTO.applied || [], unread = AUTO.unread || [], items = Object.keys(AUTO.items || {}).map(i => jaItem(gen.items.get(i)?.name || i));
   if (!notes.length && !auto.length && !unread.length) return '';
-  return `<details style="margin-top:6px"><summary><b>反映済みのアプデ情報（${notes.length}件・${esc(PATCH.updated || '')}更新）</b></summary>
-    <ul class="muted" style="margin:4px 0 0;padding-left:18px">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
-    ${auto.length ? `<div class="muted" style="margin-top:4px">技の数値変更（自動・計算に反映）：${auto.map(esc).join('／')}</div>` : ''}
-    ${unread.length || items.length ? `<div class="muted" style="margin-top:4px">処理が変わっている特性・持ち物（ダメージ以外の効果が中心・シミュには未反映）：${[...unread, ...items].map(esc).join('、')}</div>` : ''}
-    <div class="muted" style="margin-top:4px">自動取得：Showdownのチャンピオンズ用データ（${esc(AUTO.fetchedAt || '未取得')}）。手で足す場合は rules/${esc(RULE.id)}.patches.json</div></details>`;
+  return noteHTML(`反映済みのアプデ情報（${notes.length + auto.length}件）`, [
+    ...notes,
+    ...auto.map(a => `技の数値変更：${a}`),
+    ...(unread.length || items.length ? [`効果が変わったがシミュ未反映（ダメージ以外が中心）：${[...unread, ...items].join('、')}`] : []),
+    `毎朝 Showdown のチャンピオンズ用データから自動取得（最終 ${AUTO.fetchedAt || '未取得'}）`]);
 }
 // ================================================================ 画面切り替え
 function go(v) {
@@ -341,9 +341,10 @@ function renderTitle() {
       <div class="row"><b>ルール</b>
         <select id="t-rule">${RULES.rules.map(r => `<option value="${r}" ${r === RULE.id ? 'selected' : ''}>${r.length === 2 ? r[0] + '-' + r[1] : r}</option>`).join('')}</select>
         <span>${esc(RULE.name)}／シーズン ${esc(RULE.season)}</span></div>
-      <ul class="muted" style="margin:6px 0 0;padding-left:18px">${RULE.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+      ${noteHTML('このルールの決まり', RULE.notes)}
       ${patchNotesHTML()}
-      <div class="muted" style="margin-top:6px">使用率：${esc(USAGE.source || '')}／取得 ${esc(USAGE.fetchedAt)}${USAGE.pokemon.length ? '' : ' ⚠︎ データ未取得。scripts/update_data.py を実行してください'}</div>
+      ${noteHTML('使っているデータ', [`使用率：${USAGE.source || ''}（${USAGE.fetchedAt} 取得・毎朝自動更新）`, '運が絡む要素（命中・ひるみ・ねむり等）は決め打ちで計算。詳しくは対戦画面の「ⓘ 計算モードと運の扱い」'])}
+      ${USAGE.pokemon.length ? '' : '<div class="warnbox">⚠︎ 使用率データが未取得です（scripts/update_data.py を実行してください）</div>'}
     </div>
   </div>`;
   const tb = app.querySelector('#t-battle'); if (tb) tb.onclick = () => go('battle');
@@ -365,7 +366,7 @@ function renderTeam() {
   const app = document.getElementById('app');
   app.innerHTML = `
     <div class="row" style="justify-content:space-between"><h2>マイパーティ（${RULE.teamSize}体）</h2>
-      <span class="muted small">ポケモン名は日本語・英語どちらでも入力可。入力内容は自動保存（ルールごとに別保存）</span></div>
+      ${noteHTML('入力のしかた', ['ポケモン名は日本語・英語どちらでも入力できる', '入力した内容は自動で保存される（ルールごとに別々）', '能力ポイントは1つ最大32・合計66まで', '同じ技を別の欄に入れると、2つの欄が入れ替わる'])}</div>
     ${RULE.itemClause && dupItems.length ? `<div class="warnbox">⚠︎ 同じ持ち物が複数います：${[...new Set(dupItems)].map(jaItem).join('、')}（このルールでは不可）</div><br>` : ''}
     <div class="grid teamgrid">${team.map((s, i) => teamCard(s, i)).join('')}</div>`;
   team.forEach((s, i) => bindTeamCard(i));
@@ -961,6 +962,17 @@ async function solveGame(s0, depth, onProgress) {
 }
 // 補足説明は畳んでおき、見たい人だけ開く
 const noteHTML = (title, items) => `<details class="note"><summary>ⓘ ${esc(title)}</summary><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
+// 運が絡む要素の扱い（シミュも勝敗予測も同じ。サイコロは振らず、毎回同じ結果になる）
+const RANDOM_NOTES = [
+  '運が絡む要素はサイコロを振らず、毎回同じ結果になるように決め打ちしています',
+  '命中：すべての技が必ず当たる（さいみんじゅつ等も）',
+  'ひるみ：ねこだましだけ必ずひるむ。確率でひるむ技（いわなだれ等）はひるまない',
+  'ねむり：必ず2ターン眠る（実際は1/3で1ターン、2/3で2ターン）',
+  'まひ：素早さ半分だけ反映。しびれて動けない判定（1/8）はなし',
+  'こおり・やけど等の「◯%で起きる追加効果」：起きない。必ず起きる効果（技の後の能力ダウン等）は反映',
+  '急所：出ない',
+  '同じ素早さ：こちらが先に動く扱い（実際は50%）',
+];
 function solveResultHTML(res) {
   const f = res.final;
   const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
@@ -979,8 +991,9 @@ function solveResultHTML(res) {
     ${noteHTML('表の見方と計算の前提', [
       '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
       '残りHPの太字＝場に出ているポケモン、×＝ひんし',
-      `ダメージは${modeLabel()}。急所・命中ミス・追加効果は起きない扱い`,
-      '同じ素早さのときはこちらが先に動く扱い。相手の型は「相手の想定」のとおり',
+      `ダメージは${modeLabel()}`,
+      ...RANDOM_NOTES,
+      '相手の型は「相手の想定」のとおり',
       'PPはチャンピオンズの規則で減り、切れたらわるあがき',
       `毎ターン${SOLVE_DEPTH}ターン先まで全パターンを読んで手を決める（近似）`])}
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
@@ -1574,15 +1587,15 @@ function renderBattle() {
     for (const x of ['me', 'opp']) if (acts[x].type === 'move' && acts[x].mega && canMega(sim, x)) active(sim, x).mega = true;
     const { movers, info } = order(sim, acts);
     firstTxt = movers.length === 2 ? `<div class="first" style="color:var(--${movers[0] === 'me' ? 'me' : 'opp'})">${sideJa(movers[0])}が先に動く</div>
-      <div class="speed">S ${info.me.spe} vs ${info.opp.spe}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（50%）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
+      <div class="speed">S ${info.me.spe} vs ${info.opp.spe}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（こちら先攻として計算）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
       : sw.length ? `<div class="speed">交代が先に行われる</div>` : '';
   }
   app.innerHTML = `
   <div class="row" style="justify-content:space-between">
     <div class="modes">計算モード：<button data-m="median" class="${mode === 'median' ? 'on' : ''}">中央値モード</button><button data-m="worst" class="${mode === 'worst' ? 'on' : ''}">不運モード</button></div>
-    ${noteHTML('計算モードとは', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', '急所・命中ミス・追加効果は起きない扱い'])}
     <span><button id="b-setup2" type="button">選出・相手の想定を見る</button> <button id="b-end" type="button">■ このシミュを終了して新しく</button></span>
   </div>
+  ${noteHTML('計算モードと運の扱い', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', ...RANDOM_NOTES])}
   <div class="timeline">${tl}</div>
   ${B.cur < B.history.length - 1 ? '<div class="warnbox">過去のターンを表示中。ここから別の行動で確定すると、これより後のターンは置き換わります。</div>' : ''}
   <div class="fieldbar">${fieldText(s)}</div>
@@ -1700,7 +1713,7 @@ function editorHTML(s) {
       <button id="ed-reset" type="button">ランクを全部±0に</button>
     </div>
     <div class="ed-sides">${sideBlock('me')}${sideBlock('opp')}</div>
-    <div class="muted small">変更するとダメージ・素早さ・推奨行動がすぐ再計算されます。ログに「手動変更」と残ります。</div>
+    ${noteHTML('手動変更について', ['変更するとダメージ・素早さ・おすすめ行動がすぐ計算し直される', 'ログに「手動変更」と残る'])}
   </details>`;
 }
 function applyEdit(s, key, val) {
