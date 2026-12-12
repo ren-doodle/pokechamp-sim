@@ -1441,6 +1441,19 @@ let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
 const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
   <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先・数秒）</option>
   <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
+// こちらが交代を選び、相手の技が「居残った場合の最善手」と違う＝交代を読んだ手。その説明を1行で
+function readNote(s, r, acts) {
+  const me = acts.me;
+  if (s.pending || !(me.type === 'switch' || me.pivotTo != null) || acts.opp.type !== 'move') return null;
+  const stay = r.A.map((a, i) => a.type === 'move' && a.pivotTo == null ? i : -1).filter(i => i >= 0);
+  if (!stay.length) return null;
+  // 相手の各手に対して、こちらが居残って一番いい技を選んだときの評価。相手はこれが一番低くなる手を選ぶはず
+  const vs = r.B.map((b, j) => Math.max(...stay.map(i => r.M[i][j])));
+  const bj = vs.indexOf(Math.min(...vs)), best = r.B[bj];
+  if (!best || JSON.stringify(best) === JSON.stringify(acts.opp)) return null;
+  const to = jaSpecies(curSpecies(s.sides.me.team[me.type === 'switch' ? me.to : me.pivotTo]));
+  return `こちらの交代（${to}）を読んだ手。居残りなら${actJa(s, 'opp', best)}`;
+}
 async function solveGame(s0, depth, onProgress, mode = 'eq', isCancelled = null) {
   let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
   const line = [{ state: s, acts: null }];
@@ -1460,7 +1473,7 @@ async function solveGame(s0, depth, onProgress, mode = 'eq', isCancelled = null)
     const pick = (p, acts) => acts[p.indexOf(Math.max(...p))];
     const acts = { me: pick(r.a, r.A), opp: pick(r.b, r.B) };
     const mix = side => { const p = side === 'me' ? r.a : r.b, L = side === 'me' ? r.A : r.B; return L.map((x, k) => [x, p[k]]).filter(x => x[1] >= 0.15).sort((x, y) => y[1] - x[1]); };
-    const note = { me: mix('me'), opp: mix('opp'), v: r.v };
+    const note = { me: mix('me'), opp: mix('opp'), v: r.v, read: readNote(s, r, acts) };
     const next = solverStep(s, acts);
     line.push({ state: next, acts, note, from: s });
     s = next;
@@ -1578,7 +1591,7 @@ function solveResultHTML(res) {
   for (const x of res.line.slice(1)) { const g = groups[groups.length - 1]; if (g && !x.state.pending && !g.last.state.pending && sig(x) === g.sig) { g.n++; g.last = x; } else groups.push({ x, last: x, n: 1, sig: sig(x) }); }
   const rows = groups.map(({ x, last, n }) => {
     const label = n > 1 ? `${esc(x.state.label)}〜${esc(last.state.label)}<div class="rep">同じ展開を${n}回くり返し</div>` : esc(x.state.label);
-    const alt = side => side === 'me' && x.note.alt ? `<div class="small muted">次点：${esc(actJa(x.from, 'me', x.note.alt))}</div>` : x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
+    const alt = side => (side === 'opp' && x.note.read ? `<div class="small muted">💡 ${esc(x.note.read)}</div>` : '') + (side === 'me' && x.note.alt ? `<div class="small muted">次点：${esc(actJa(x.from, 'me', x.note.alt))}</div>` : x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '');
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
     // ダメージの行には「どの技で」を前に付ける（例：ラスターカノン → こちらのメガボーマンダに87ダメージ）
     let lastMove = '';
@@ -1595,6 +1608,7 @@ function solveResultHTML(res) {
     <table class="moves solve"><tr><th>手順</th><th>こちらが選んだ行動</th><th>相手が選んだ行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
     ${noteHTML('表の見方と計算の前提', [
       '選んだ行動でも、ひるみ等で実際には出なかった場合は「起きたこと」に書かれる', '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
+      '💡＝相手がこちらの交代を読んで選んだ手（こちらが居残っていたら別の技を選んでいた）',
       '残りHPの太字＝場に出ているポケモン、×＝ひんし',
       `ダメージは${modeLabel()}`,
       ...RANDOM_NOTES,
