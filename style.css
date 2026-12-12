@@ -409,3 +409,4 @@ h3,.mx-why,.timeline button,.solve td,.solve th{word-break:keep-all}
   .moves td:first-child{white-space:nowrap;padding-right:1px}
   .matrix .mx-sum{white-space:nowrap}
 }
+.card .head-btns{display:flex;flex-direction:column;gap:4px;align-items:stretch}
