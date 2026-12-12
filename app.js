@@ -555,7 +555,7 @@ function calcSideHTML(c, role) {
       <div>${typesHTML(calcSpecies(x))} ${u ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>定番の型</button>
     </div>
-    ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>${x.mega ? '✓ メガシンカ後で計算' : 'メガシンカ前で計算（押すとメガ）'}</span><span class="small">${esc(jaSpecies(mega))}</span></label>` : ''}
+    ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>メガシンカ</span><span class="small">→ ${esc(jaSpecies(mega))}</span></label>` : ''}
     <div class="kv">
       <label>特性</label><select class="c-ability">${(x.mega && mega ? [calcAbility(x)] : speciesAbilities(x.species)).map(a => `<option value="${esc(a)}" ${a === calcAbility(x) ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
       <label>持ち物</label><input class="c-item" value="${esc(x.item ? jaItem(x.item) : 'なし')}">
@@ -1133,13 +1133,23 @@ function solveResultHTML(res) {
   const f = res.final;
   const head = '運なしで進めた流れ：' + (f.over ? { me: 'こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）');
   const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(curSpecies(m)))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
-  const rows = res.line.slice(1).map(x => {
+  // 同じ展開が続くターン（はねやすめで回復→同じダメージ…）は1行にまとめる
+  const sig = x => JSON.stringify([actJa(x.from, 'me', x.acts.me), actJa(x.from, 'opp', x.acts.opp), x.state.log.filter(l => typeof l === 'string' && !/――/.test(l)).map(l => l.replace(/\d+ターン目/g, '')), hpTxt(x.state, 'me'), hpTxt(x.state, 'opp')]);
+  const groups = [];
+  for (const x of res.line.slice(1)) { const g = groups[groups.length - 1]; if (g && !x.state.pending && !g.last.state.pending && sig(x) === g.sig) { g.n++; g.last = x; } else groups.push({ x, last: x, n: 1, sig: sig(x) }); }
+  const rows = groups.map(({ x, last, n }) => {
+    const label = n > 1 ? `${esc(x.state.label)}〜${esc(last.state.label)}<div class="rep">同じ展開を${n}回くり返し</div>` : esc(x.state.label);
     const alt = side => side === 'me' && x.note.alt ? `<div class="small muted">次点：${esc(actJa(x.from, 'me', x.note.alt))}</div>` : x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
-    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|↑|↓|しかし|まもり|みがわり|状態になった|手持ちに戻/.test(l))
+    // ダメージの行には「どの技で」を前に付ける（例：ラスターカノン → こちらのメガボーマンダに87ダメージ）
+    let lastMove = '';
+    const ev = x.state.log.filter(l => typeof l === 'string').map(l => { const m = l.match(/^(こちら|相手)の.+?の(.+)！$/); if (m) { lastMove = m[2]; return null; } return (/^\s+(効果はばつぐんだ！ |効果はいまひとつ… )?(こちら|相手)の.+に\d+ダメージ/.test(l) || /^\s+(効果がない|しかし)/.test(l)) && lastMove ? `${lastMove} → ${l.trim()}` : l; })
+      .filter(l => l && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|↑|↓|しかし|まもり|みがわり|状態になった|手持ちに戻|効果がない|外れた/.test(l))
       .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
-    return `<tr><td class="small">${esc(x.state.label)}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
-      <td class="small">${ev.length ? ev.map(e => `<div>${esc(e)}</div>`).join('') : '<span class="muted">—</span>'}
+    // 左の線の色＝そのことが起きたポケモンの側（青＝こちら、赤＝相手）
+    const evHTML = e => { const a = e.indexOf('こちら'), b = e.indexOf('相手'); const side = a < 0 ? 'opp' : b < 0 ? 'me' : a < b ? 'me' : 'opp'; return `<div class="ev ev-${side}">${esc(e)}</div>`; };
+    return `<tr class="${n > 1 ? 'reprow' : ''}"><td class="small">${label}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
+      <td class="small">${ev.length ? ev.map(evHTML).join('') : '<span class="muted">—</span>'}
         <div class="muted" style="margin-top:3px">こちら：${hpTxt(x.state, 'me')}<br>相手：${hpTxt(x.state, 'opp')}</div></td></tr>`;
   }).join('');
   return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
@@ -2176,7 +2186,7 @@ function actionsHTML(s0, plan) {
     let h = `<div class="panel" style="border-top:3px solid var(--${side})"><h3>${title}</h3>`;
     if (s.pending && !s.pending[side]) return h + '<div class="muted">待機（相手の交代先選び）</div></div>';
     if (!s.pending) {
-      if (canMega(s0, side)) h += `<label class="megabtn ${p.mega ? 'on' : ''}"><input type="checkbox" data-mega="${side}" ${p.mega ? 'checked' : ''}><span>${p.mega ? '✓ このターンにメガシンカする' : 'メガシンカしない（押すとメガシンカ）'}</span><span class="small">${esc(jaSpecies(megaForm(mon.set)))}${p.mega ? '・下の表はメガシンカ後で計算' : ''}</span></label>`;
+      if (canMega(s0, side)) h += `<label class="megabtn ${p.mega ? 'on' : ''}"><input type="checkbox" data-mega="${side}" ${p.mega ? 'checked' : ''}><span>メガシンカ</span><span class="small">→ ${esc(jaSpecies(megaForm(mon.set)))}</span></label>`;
       const rec = moveOptions(s, side)[0]?.name;
       const dm = displayMoves(s, side);
       const byName = Object.fromEntries(moveOptions(s, side, dm.names).map(o => [o.name, o]));
@@ -2185,7 +2195,7 @@ function actionsHTML(s0, plan) {
       const fixedOwn = mon.set.fixed ? opts.slice(0, Math.max(0, dm.splitAt)) : null;
       const prob = side === 'opp' ? useProb(fixedOwn || opts) : null;
       if (prob) { opts.forEach(o => { if (prob[o.name] == null) prob[o.name] = 0; }); const own = fixedOwn || opts; opts = [...[...own].sort((a, b) => prob[b.name] - prob[a.name]), ...opts.filter(o => !own.includes(o))]; }
-      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうか（判断の点数）を掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
+      h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', 'メガシンカにチェックを入れると、そのターンの最初にメガシンカする。下の表もメガシンカ後の能力で計算', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうか（判断の点数）を掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」は運がよければ2回', '判断＝おすすめ度の目安（%は相手HPを削れる割合）と、ひとこと理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の最大打点＝交代先が次に出せる一番強い技']))
         + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率（推定）' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num">確定数</th><th>判断</th></tr>`;
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;

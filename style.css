@@ -298,3 +298,10 @@ table.moves .hpleft{min-width:60px}
 .pick4-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
 .pick4-grid select{width:100%}
 .pick4-close{margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--track);font-size:12px;line-height:1.5}
+
+/* 勝敗予測の流れ：起きたことを「誰の行動の結果か」で色分け・くり返しはまとめる */
+.solve .ev{padding-left:6px;border-left:3px solid transparent;margin:1px 0}
+.solve .ev-me{border-left-color:var(--me)}
+.solve .ev-opp{border-left-color:var(--opp)}
+.solve .rep{font-weight:400;font-size:11px;color:var(--muted)}
+.solve tr.reprow td:first-child{color:var(--accent)}
