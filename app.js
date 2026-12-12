@@ -908,10 +908,17 @@ function solveNode(s, depth, memo) {
   return r;
 }
 const actJa = (s, side, a) => a.type === 'move' ? `${a.mega && canMega(s, side) ? 'メガ→' : ''}${jaMove(a.move)}` : a.type === 'switch' ? `交代→${jaSpecies(s.sides[side].team[a.to].set.species)}` : '—';
+// 「誰が何をしたか」付きの表示（最善手読みの表用）
+function actWho(s, side, a) {
+  const cur = active(s, side), nm = jaSpecies(curSpecies(cur));
+  if (a.type === 'move') return `<b>${esc(nm)}</b>${a.mega && canMega(s, side) ? `<span class="pill">メガシンカ</span>` : ''} の <b>${esc(jaMove(a.move))}</b>`;
+  if (a.type === 'switch') { const to = esc(jaSpecies(s.sides[side].team[a.to].set.species)); return cur.fainted ? `<b>${to}</b> を出す` : `${esc(nm)} → <b>${to}</b> に交代`; }
+  return '<span class="muted">—</span>';
+}
 let SOLVE_DEPTH = +(localStorage.getItem('pcs:solveDepth') || 2);
 const depthSelect = () => `<select class="solve-depth" title="読みの深さ" onchange="localStorage.setItem('pcs:solveDepth', this.value)">
-  <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>標準（2ターン先まで読む・数秒）</option>
-  <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>じっくり（3ターン先・数十秒〜1分）</option></select>`;
+  <option value="2" ${SOLVE_DEPTH === 2 ? 'selected' : ''}>読みの深さ：標準（2ターン先・数秒）</option>
+  <option value="3" ${SOLVE_DEPTH === 3 ? 'selected' : ''}>読みの深さ：じっくり（3ターン先・数十秒〜1分）</option></select>`;
 async function solveGame(s0, depth, onProgress) {
   let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
   const line = [{ state: s, acts: null }];
@@ -933,16 +940,19 @@ async function solveGame(s0, depth, onProgress) {
 function solveResultHTML(res) {
   const f = res.final;
   const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
-  const hpTxt = (s, side) => s.sides[side].team.map(m => m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100)).join(' / ');
-  const names = side => res.line[0].state.sides[side].team.map(m => jaSpecies(m.set.species)).join(' / ');
+  const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(m.set.species))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
   const rows = res.line.slice(1).map(x => {
     const alt = side => x.note[side].length > 1 ? `<div class="small muted">迷い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
-    return `<tr><td class="small">${esc(x.state.label)}</td><td>${esc(actJa(x.from, 'me', x.acts.me))}${alt('me')}</td><td>${esc(actJa(x.from, 'opp', x.acts.opp))}${alt('opp')}</td>
-      <td class="small" style="white-space:nowrap">こ ${esc(hpTxt(x.state, 'me'))}<br><span class="muted">相 ${esc(hpTxt(x.state, 'opp'))}</span></td></tr>`;
+    // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
+    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり/.test(l))
+      .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
+    return `<tr><td class="small">${esc(x.state.label)}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
+      <td class="small">${ev.length ? ev.map(e => `<div>${esc(e)}</div>`).join('') : '<span class="muted">—</span>'}
+        <div class="muted" style="margin-top:3px">こちら：${hpTxt(x.state, 'me')}<br>相手：${hpTxt(x.state, 'opp')}</div></td></tr>`;
   }).join('');
   return `<div class="result" style="margin-top:8px">${head}（${f.turn}ターン）</div>
-    <table class="moves solve"><tr><th>手順</th><th>こちら</th><th>相手</th><th>行動後のHP%</th></tr>${rows}</table>
-    <div class="small muted">HP%の並び … こちら：${esc(names('me'))}　相手：${esc(names('opp'))}（×＝ひんし）</div>
+    <table class="moves solve"><tr><th>手順</th><th>こちらの行動</th><th>相手の行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
+    <div class="small muted">残りHP：太字＝場に出ているポケモン、×＝ひんし</div>
     <div class="small muted" style="margin-top:6px">前提：${esc(modeLabel())}・急所／命中ミス／追加効果なし・同速はこちら先攻・相手の型は想定どおり・PPはチャンピオンズの規則（基本PPは最大20、PP＝(基本PP÷5＋1)×4）で消費・切れたらわるあがき・毎ターン${SOLVE_DEPTH}ターン先まで総当たりで読む近似。
       「迷い」は、相手に読まれないよう混ぜるべき手とその比率（15%以上のみ表示）。表は比率が一番高い手を採用した流れ。</div>
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
