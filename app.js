@@ -34,6 +34,9 @@ async function init() {
   go('title');
 }
 
+// ききかいひ・にげごし（シミュ側で処理する特性。アプデ一覧の「未反映」から外す）
+const EXIT_ABILITIES = new Set(['Emergency Exit', 'Wimp Out']);
+const SIM_HANDLED = new Set(['emergencyexit', 'wimpout']);
 async function loadRule(id) {
   RULE = await loadJSON(`rules/${id}.json`);
   localStorage.setItem('pcs:rule', id);
@@ -52,10 +55,11 @@ async function loadRule(id) {
     for (const k of ['basePower', 'type', 'category', 'priority']) if (k in f && m[k] !== f[k]) { AUTO.applied.push(`${jaMove(m.name)}：${k === 'basePower' ? '威力' : k === 'type' ? 'タイプ' : k === 'category' ? '分類' : '優先度'} ${m[k]}→${f[k]}`); m[k] = f[k]; }
   }
   PATCH.abilityMods = { ...(PATCH.abilityMods || {}) };
-  AUTO.unread = [];
+  AUTO.unread = []; AUTO.simHandled = Object.keys(AUTO.abilities || {}).filter(a => SIM_HANDLED.has(a)).map(a => jaAbility(gen.abilities.get(a)?.name || a));
   for (const [aid, v] of Object.entries(AUTO.abilities || {})) {
     const ab = gen.abilities.get(aid); if (!ab) continue;
     if (PATCH.abilityMods[ab.name]) continue;               // 手書きで登録済み
+    if (SIM_HANDLED.has(aid)) continue;                     // シミュ側で処理済み
     if (v.rule) PATCH.abilityMods[ab.name] = { ...v.rule, note: `${jaAbility(ab.name)}：倍率${v.rule.mult}倍（自動取得）` };
     else AUTO.unread.push(jaAbility(ab.name));               // 処理が変わっているが倍率は読めない＝要確認
   }
@@ -295,6 +299,7 @@ function patchNotesHTML() {
   return noteHTML(`反映済みのアプデ情報（${notes.length + auto.length}件）`, [
     ...notes,
     ...auto.map(a => `技の数値変更：${a}`),
+    ...((AUTO.simHandled || []).length ? [`シミュに反映済みの特性：${AUTO.simHandled.join('、')}（HPが半分以下になると手持ちに戻る）`] : []),
     ...(unread.length || items.length ? [`効果が変わったがシミュ未反映（ダメージ以外が中心）：${[...unread, ...items].join('、')}`] : []),
     `毎朝 Showdown のチャンピオンズ用データから自動取得（最終 ${AUTO.fetchedAt || '未取得'}）`]);
 }
@@ -981,7 +986,7 @@ function solveResultHTML(res) {
   const rows = res.line.slice(1).map(x => {
     const alt = side => x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
     // 起きたこと：ログからダメージ・ひんし・回復・行動できなかった等を抜き出して短く
-    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり|状態になった/.test(l))
+    const ev = x.state.log.filter(l => typeof l === 'string' && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|まもり|みがわり|状態になった|手持ちに戻/.test(l))
       .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
     return `<tr><td class="small">${esc(x.state.label)}</td><td>${actWho(x.from, 'me', x.acts.me)}${alt('me')}</td><td>${actWho(x.from, 'opp', x.acts.opp)}${alt('opp')}</td>
       <td class="small">${ev.length ? ev.map(e => `<div>${esc(e)}</div>`).join('') : '<span class="muted">—</span>'}
@@ -1152,9 +1157,20 @@ function heal(s, side, mon, amt, why) {
 function hurt(s, side, mon, amt, why) {
   if (mon.fainted || amt <= 0) return;
   if (curAbility(mon) === 'Magic Guard') return;
+  const before = mon.hp;
   mon.hp = Math.max(0, mon.hp - amt);
   s.log.push(`  ${monName(s, side, mon)}は${why}で${amt}ダメージ（${mon.hp}/${mon.maxHP}）`);
   checkFaint(s, side, mon);
+  exitCheck(s, side, mon, before);
+}
+// ききかいひ・にげごし：ダメージでHPが半分以上→半分以下になったら手持ちに戻る（チャンピオンズ仕様。控えがいるときだけ）
+// 近似：まだ行動していなければそのターンは行動せず、ターン終了後に交代先を選ぶ（交代技と同じ扱い）
+function exitCheck(s, side, mon, before) {
+  if (!EXIT_ABILITIES.has(curAbility(mon)) || mon.fainted || mon.exiting || active(s, side) !== mon) return;
+  if (before <= mon.maxHP / 2 || mon.hp > mon.maxHP / 2) return;
+  const sd = s.sides[side]; if (!sd.team.some((m, i) => !m.fainted && i !== sd.active)) return;
+  mon.exiting = true; (s.exitNeed || (s.exitNeed = {}))[side] = true;
+  s.log.push(`  ${monName(s, side, mon)}の${jaAbility(curAbility(mon))}！ 手持ちに戻ろうとしている`);
 }
 function checkFaint(s, side, mon) {
   if (mon.hp <= 0 && !mon.fainted) { mon.fainted = true; mon.hp = 0; s.log.push(`  ▼ ${monName(s, side, mon)}はたおれた！`); }
@@ -1205,7 +1221,7 @@ function entryAbility(s, side, mon, foe) {
 }
 function doSwitch(s, side, to) {
   const sd = s.sides[side]; const out = active(s, side);
-  if (out) { out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; }
+  if (out) { delete out.exiting; out.sub = 0; out.taunt = 0; out.encore = 0; out.seeded = false; out.perish = 0; out.yawn = 0; out.lastMove = ''; }
   if (out && !out.fainted) {
     if (sd.passBoosts) { sd.passBoostsFrom = { ...out.boosts }; }
     out.boosts = zeroBoosts(); if (out.status === 'tox') out.toxN = 1;
@@ -1229,6 +1245,7 @@ const canMega = (s, side) => { const m = active(s, side); return m && !m.mega &&
 function runMove(s, side, moveName, flags) {
   const foe = other(side); const atk = active(s, side), def = active(s, foe);
   if (atk.fainted) return;
+  if (atk.exiting) { s.log.push(`${monName(s, side, atk)}は手持ちに戻るので行動できない`); return; }
   if (!moveName) moveName = 'Struggle';
   let id = toID(moveName);
   if (atk.status === 'slp') {
@@ -1274,6 +1291,7 @@ function runMove(s, side, moveName, flags) {
   checkFaint(s, foe, def);
   if (def.fainted && flags.dbond[foe] && !atk.fainted) { s.log.push(`  ${monName(s, foe, def)}のみちづれ！`); atk.hp = 0; checkFaint(s, side, atk); }
   if (!def.fainted && !def.itemGone && def.set.item === 'Sitrus Berry' && def.hp <= def.maxHP / 2) { def.itemGone = true; heal(s, foe, def, Math.floor(def.maxHP / 4), 'オボンのみ'); }
+  exitCheck(s, foe, def, def.hp + dmg);
   if (id === 'fakeout' && !def.fainted && !['Inner Focus'].includes(curAbility(def))) flags.flinch[foe] = true;
   // 吸収・反動・いのちのたま・接触ダメージ
   if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(dmg * mv.drain[0] / mv.drain[1])), '吸収');
@@ -1370,7 +1388,7 @@ function statusMove(s, side, atk, def, id, mv, flags) {
 function endOfTurn(s) {
   const order = ['me', 'opp'];
   for (const side of order) {
-    const mon = active(s, side); if (!mon || mon.fainted) continue;
+    const mon = active(s, side); if (!mon || mon.fainted || mon.exiting) continue;
     const w = s.field.weather, ab = curAbility(mon), t = curTypes(mon);
     if (w === 'Sand' && !t.some(x => ['Rock', 'Ground', 'Steel'].includes(x)) && !['Overcoat', 'Sand Veil', 'Sand Rush', 'Sand Force'].includes(ab) && curItem(mon) !== 'Safety Goggles') hurt(s, side, mon, Math.floor(mon.maxHP / 16), 'すなあらし');
     const grounded = !t.includes('Flying') && ab !== 'Levitate' && curItem(mon) !== 'Air Balloon';
@@ -1406,7 +1424,9 @@ function settle(s) {
   for (const side of ['me', 'opp']) if (active(s, side).fainted) need[side] = 'faint';
   const hasBench = side => s.sides[side].team.some((m, i) => !m.fainted && i !== s.sides[side].active);
   if (s.pivotNeed) for (const side of Object.keys(s.pivotNeed)) if (!need[side] && hasBench(side)) need[side] = 'pivot';
-  delete s.pivotNeed;
+  if (s.exitNeed) for (const side of Object.keys(s.exitNeed)) if (!need[side] && hasBench(side)) { need[side] = 'exit'; s.log.push(`（${sideJa(side)}は${jaAbility(curAbility(active(s, side)))}で交代：次の手順で交代先を選択）`); }
+  delete s.pivotNeed; delete s.exitNeed;
+  for (const side of ['me', 'opp']) if (need[side] !== 'exit' && active(s, side)) delete active(s, side).exiting;
   s.pending = Object.keys(need).length ? need : null;
 }
 
@@ -1462,7 +1482,7 @@ function resolve1(prev, acts) {
   endOfTurn(s);
   for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move';
   // とんぼがえり等：次の手順で交代先を選ぶ（近似：ターン終了後に交代）
-  const piv = Object.keys(flags.pivot).filter(x => !active(s, x).fainted);
+  const piv = Object.keys(flags.pivot).filter(x => !active(s, x).fainted && !active(s, x).exiting);
   if (piv.length) { s.pivotNeed = {}; for (const x of piv) { s.pivotNeed[x] = true; s.log.push(`（${sideJa(x)}は交代技：次の手順で交代先を選択。※本来は技の直後に交代）`); } }
   settle(s);
   return s;
