@@ -643,7 +643,7 @@ function getSetup() {
   const ok = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
   return { ...ok,
     myPick: (Array.isArray(ok.myPick) ? ok.myPick : []).map(p => Number.isInteger(p) ? (team[p] ? p : null) : cleanSet(p)).filter(p => p !== null).slice(0, 3),
-    opp: (Array.isArray(ok.opp) ? ok.opp : []).map(cleanSet).filter(Boolean).slice(0, 3) };
+    opp: (Array.isArray(ok.opp) ? ok.opp : []).map(cleanSet).filter(Boolean).slice(0, 3).map(o => Array.isArray(o.pick4) ? o : { ...o, pick4: defaultPick4(o) }) };
 }
 function renderSetup() {
   const team = getTeam();
@@ -788,11 +788,14 @@ function oppAsSet(o) {
   if (four.length) { c.moves = four; c.fixed = true; }
   return c;
 }
+// 相手の技は最初から採用率の上位4つで埋めておく
+const defaultPick4 = o => [0, 1, 2, 3].map(k => (usageById[toID(o.species)]?.moves || [])[k]?.name || '');
 function oppDefaultSet(name) {
   const s = usageSet(name);
   s.moves = (usageById[toID(name)]?.moves || []).map(m => m.name); // 相手は技TOP10を全部候補として持つ
   s.useMega = !!megaForm(s);
   s.spreadIdx = 0;
+  s.pick4 = defaultPick4(s);
   return s;
 }
 // マイパーティから選んだポケモンの型（見るだけ。変更はマイパーティ画面で）
