@@ -297,3 +297,4 @@ table.moves .hpleft{min-width:60px}
 .pick4{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .pick4-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
 .pick4-grid select{width:100%}
+.pick4-close{margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--track);font-size:12px;line-height:1.5}

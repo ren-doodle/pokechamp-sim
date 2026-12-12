@@ -839,11 +839,21 @@ function oppCard(o, i, mine = false) {
     ${pick4HTML(o, u)}`}
   </div>`;
 }
+// 採用率4位の技と10ポイント以内の技（4位も含む）＝「どれを持っている型もほぼ同じくらいいる」境目のグループ
+function pick4CloseHTML(p, u) {
+  const m4 = u.moves[3]; if (!m4 || u.moves.length < 5) return '';
+  const grp = u.moves.slice(3).filter(m => m.pct >= m4.pct - 10);
+  if (grp.length < 2) return '';
+  const inP = grp.filter(m => p.includes(m.name)), outP = grp.filter(m => !p.includes(m.name));
+  if (!inP.length || !outP.length) return '';
+  return `<div class="pick4-close">⚠ ${grp.map(m => `<b>${esc(jaMove(m.name))}</b>（${m.pct}%）`).join('・')}は採用率が近く、どれを持っている型もほぼ同じくらいいます。入れ替えて勝率を比べるのがおすすめ
+    <div class="row" style="gap:6px;margin-top:4px">${inP.flatMap(a => outP.map(b => `<button type="button" class="small o-pick-swap" data-from="${esc(a.name)}" data-to="${esc(b.name)}">${esc(jaMove(a.name))} → ${esc(jaMove(b.name))} に入れ替える</button>`)).join('')}</div></div>`;
+}
 function pick4HTML(o, u) {
   const p = o.pick4 || ['', '', '', ''], on = p.some(Boolean);
   const sel = k => `<select class="o-pick" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${p[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))}（${m.pct}%）</option>`).join('')}${p[k] && !u.moves.some(m => m.name === p[k]) ? `<option value="${esc(p[k])}" selected>${esc(jaMove(p[k]))}</option>` : ''}</select>`;
   return `<div class="pick4"><div class="pick4-head"><b>相手の技</b> <span class="small muted">${on ? '決めた技だけを持っている想定で計算' : 'おまかせ：採用率TOP10を全部候補にして、場面ごとに打ちそうな技を選ぶ'}</span></div>
-    <div class="pick4-grid">${[0, 1, 2, 3].map(sel).join('')}</div>
+    <div class="pick4-grid">${[0, 1, 2, 3].map(sel).join('')}</div>${pick4CloseHTML(p, u)}
     <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="small o-pick-top">採用率の上位4つで埋める</button>${on ? '<button type="button" class="small o-pick-clear">おまかせに戻す</button>' : ''}</div></div>`;
 }
 function bindOppCard(setup, i, mine = false) {
@@ -859,6 +869,7 @@ function bindOppCard(setup, i, mine = false) {
   const m = root.querySelector('.o-mega'); if (m) m.onchange = e => { o.useMega = e.target.checked; commit(); };
   root.querySelectorAll('.o-pick').forEach(sel => sel.onchange = () => { o.pick4 = o.pick4 || ['', '', '', '']; const v = sel.value, k = +sel.dataset.k; const dup = o.pick4.indexOf(v); if (v && dup >= 0 && dup !== k) o.pick4[dup] = ''; o.pick4[k] = v; commit(); });
   const top = root.querySelector('.o-pick-top'); if (top) top.onclick = () => { o.pick4 = [0, 1, 2, 3].map(k => u?.moves[k]?.name || ''); commit(); };
+  root.querySelectorAll('.o-pick-swap').forEach(b => b.onclick = () => { const k = o.pick4.indexOf(b.dataset.from); if (k >= 0) { o.pick4[k] = b.dataset.to; commit(); } });
   const clr = root.querySelector('.o-pick-clear'); if (clr) clr.onclick = () => { o.pick4 = ['', '', '', '']; commit(); };
 }
 function matrixHTML(team, setup) {
