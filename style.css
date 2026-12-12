@@ -262,3 +262,17 @@ a{color:var(--link,#93c5fd)}
   #rulebadge{font-size:10px;line-height:1.3}
   .chips[style*="max-height"]{max-height:none!important}
 }
+/* 勝率 */
+.winrate{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.wr-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wr-label{font-size:12px;color:var(--muted)}
+.wr-stop{font-size:12px;padding:4px 10px}
+.wr-big{font-size:15px;margin:4px 0 8px}.wr-big b{font-size:34px;font-weight:800;margin:0 4px}
+.wr-err{font-size:12px;color:var(--muted);margin-left:6px}
+.wr-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--track)}
+.wr-bar .me{background:var(--me)}.wr-bar .draw{background:var(--muted)}.wr-bar .opp{background:var(--opp)}
+.wr-sub{font-size:12px;color:var(--muted);margin-top:6px}
+.wr-causes{margin-top:12px}
+.wr-cause{display:grid;max-width:460px;grid-template-columns:minmax(0,1fr) 120px 40px;gap:8px;align-items:center;font-size:13px;margin-top:4px}
+.wr-cbar{height:8px;border-radius:4px;background:var(--track);overflow:hidden}.wr-cbar span{display:block;height:100%;background:var(--opp)}
+.wr-cause b{text-align:right}

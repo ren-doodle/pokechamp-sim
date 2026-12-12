@@ -1,6 +1,6 @@
 {
  "source": "https://raw.githubusercontent.com/smogon/pokemon-showdown/master/data/mods/champions/",
- "fetchedAt": "2026-12-12 19:52",
+ "fetchedAt": "2026-12-12 22:50",
  "moves": {
   "anchorshot": {
    "basePower": 90
@@ -1161,5 +1161,4198 @@
   "paleowave": 16,
   "shadowstrike": 12,
   "polarflare": 12
+ },
+ "chance": {
+  "10000000voltthunderbolt": {
+   "acc": true,
+   "crit": 3
+  },
+  "absorb": {
+   "acc": 100
+  },
+  "accelerock": {
+   "acc": 100
+  },
+  "acid": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "acidarmor": {
+   "acc": true
+  },
+  "aciddownpour": {
+   "acc": true
+  },
+  "acidspray": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spd": -2
+     }
+    }
+   ]
+  },
+  "acrobatics": {
+   "acc": 100
+  },
+  "acupressure": {
+   "acc": true
+  },
+  "aerialace": {
+   "acc": true
+  },
+  "aeroblast": {
+   "acc": 95,
+   "crit": 2
+  },
+  "afteryou": {
+   "acc": true
+  },
+  "agility": {
+   "acc": true
+  },
+  "aircutter": {
+   "acc": 95,
+   "crit": 2
+  },
+  "airslash": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "alloutpummeling": {
+   "acc": true
+  },
+  "alluringvoice": {
+   "acc": 100
+  },
+  "allyswitch": {
+   "acc": true
+  },
+  "amnesia": {
+   "acc": true
+  },
+  "anchorshot": {
+   "acc": 100
+  },
+  "ancientpower": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "sb": {
+      "atk": 1,
+      "def": 1,
+      "spa": 1,
+      "spd": 1,
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "appleacid": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "aquacutter": {
+   "acc": 100,
+   "crit": 2
+  },
+  "aquajet": {
+   "acc": 100
+  },
+  "aquaring": {
+   "acc": true
+  },
+  "aquastep": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "aquatail": {
+   "acc": 90
+  },
+  "armorcannon": {
+   "acc": 100
+  },
+  "armthrust": {
+   "acc": 100
+  },
+  "aromatherapy": {
+   "acc": true
+  },
+  "aromaticmist": {
+   "acc": true
+  },
+  "assist": {
+   "acc": true
+  },
+  "assurance": {
+   "acc": 100
+  },
+  "astonish": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "astralbarrage": {
+   "acc": 100
+  },
+  "attackorder": {
+   "acc": 100,
+   "crit": 2
+  },
+  "attract": {
+   "acc": 100
+  },
+  "aurasphere": {
+   "acc": true
+  },
+  "aurawheel": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "aurorabeam": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "auroraveil": {
+   "acc": true
+  },
+  "autotomize": {
+   "acc": true
+  },
+  "avalanche": {
+   "acc": 100
+  },
+  "axekick": {
+   "acc": 90
+  },
+  "babydolleyes": {
+   "acc": 100
+  },
+  "baddybad": {
+   "acc": 95
+  },
+  "banefulbunker": {
+   "acc": true
+  },
+  "barbbarrage": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "st": "psn"
+    }
+   ]
+  },
+  "barrage": {
+   "acc": 85
+  },
+  "barrier": {
+   "acc": true
+  },
+  "batonpass": {
+   "acc": true
+  },
+  "beakblast": {
+   "acc": 100
+  },
+  "beatup": {
+   "acc": 100
+  },
+  "behemothbash": {
+   "acc": 100
+  },
+  "behemothblade": {
+   "acc": 100
+  },
+  "belch": {
+   "acc": 90
+  },
+  "bellydrum": {
+   "acc": true
+  },
+  "bestow": {
+   "acc": true
+  },
+  "bide": {
+   "acc": true
+  },
+  "bind": {
+   "acc": 85
+  },
+  "bite": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "bitterblade": {
+   "acc": 100
+  },
+  "bittermalice": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "blackholeeclipse": {
+   "acc": true
+  },
+  "blastburn": {
+   "acc": 90
+  },
+  "blazekick": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ],
+   "crit": 2
+  },
+  "blazingtorque": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "bleakwindstorm": {
+   "acc": 80,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "blizzard": {
+   "acc": 70,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  },
+  "block": {
+   "acc": true
+  },
+  "bloodmoon": {
+   "acc": 100
+  },
+  "bloomdoom": {
+   "acc": true
+  },
+  "blueflare": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 20,
+     "st": "brn"
+    }
+   ]
+  },
+  "bodypress": {
+   "acc": 100
+  },
+  "bodyslam": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "boltbeak": {
+   "acc": 100
+  },
+  "boltstrike": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 20,
+     "st": "par"
+    }
+   ]
+  },
+  "boneclub": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "bonemerang": {
+   "acc": 90
+  },
+  "bonerush": {
+   "acc": 90
+  },
+  "boomburst": {
+   "acc": 100
+  },
+  "bounce": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "bouncybubble": {
+   "acc": 100
+  },
+  "branchpoke": {
+   "acc": 100
+  },
+  "bravebird": {
+   "acc": 100
+  },
+  "breakingswipe": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "breakneckblitz": {
+   "acc": true
+  },
+  "brickbreak": {
+   "acc": 100
+  },
+  "brine": {
+   "acc": 100
+  },
+  "brutalswing": {
+   "acc": 100
+  },
+  "bubble": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "bubblebeam": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "bugbite": {
+   "acc": 100
+  },
+  "bugbuzz": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "bulkup": {
+   "acc": true
+  },
+  "bulldoze": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "bulletpunch": {
+   "acc": 100
+  },
+  "bulletseed": {
+   "acc": 100
+  },
+  "burningbulwark": {
+   "acc": true
+  },
+  "burningjealousy": {
+   "acc": 100
+  },
+  "burnup": {
+   "acc": 100
+  },
+  "buzzybuzz": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "st": "par"
+    }
+   ]
+  },
+  "calmmind": {
+   "acc": true
+  },
+  "camouflage": {
+   "acc": true
+  },
+  "captivate": {
+   "acc": 100
+  },
+  "catastropika": {
+   "acc": true
+  },
+  "ceaselessedge": {
+   "acc": 90
+  },
+  "celebrate": {
+   "acc": true
+  },
+  "charge": {
+   "acc": true
+  },
+  "chargebeam": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 70,
+     "sb": {
+      "spa": 1
+     }
+    }
+   ]
+  },
+  "charm": {
+   "acc": 100
+  },
+  "chatter": {
+   "acc": 100
+  },
+  "chillingwater": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "chillyreception": {
+   "acc": true
+  },
+  "chipaway": {
+   "acc": 100
+  },
+  "chloroblast": {
+   "acc": 95
+  },
+  "circlethrow": {
+   "acc": 90
+  },
+  "clamp": {
+   "acc": 85
+  },
+  "clangingscales": {
+   "acc": 100
+  },
+  "clangoroussoul": {
+   "acc": true
+  },
+  "clangoroussoulblaze": {
+   "acc": true
+  },
+  "clearsmog": {
+   "acc": true
+  },
+  "closecombat": {
+   "acc": 100
+  },
+  "coaching": {
+   "acc": true
+  },
+  "coil": {
+   "acc": true
+  },
+  "collisioncourse": {
+   "acc": 100
+  },
+  "combattorque": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "cometpunch": {
+   "acc": 85
+  },
+  "comeuppance": {
+   "acc": 100
+  },
+  "confide": {
+   "acc": true
+  },
+  "confuseray": {
+   "acc": 100
+  },
+  "confusion": {
+   "acc": 100
+  },
+  "constrict": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "continentalcrush": {
+   "acc": true
+  },
+  "conversion": {
+   "acc": true
+  },
+  "conversion2": {
+   "acc": true
+  },
+  "copycat": {
+   "acc": true
+  },
+  "coreenforcer": {
+   "acc": 100
+  },
+  "corkscrewcrash": {
+   "acc": true
+  },
+  "corrosivegas": {
+   "acc": 100
+  },
+  "cosmicpower": {
+   "acc": true
+  },
+  "cottonguard": {
+   "acc": true
+  },
+  "cottonspore": {
+   "acc": 100
+  },
+  "counter": {
+   "acc": 100
+  },
+  "courtchange": {
+   "acc": 100
+  },
+  "covet": {
+   "acc": 100
+  },
+  "crabhammer": {
+   "acc": 95,
+   "crit": 2
+  },
+  "craftyshield": {
+   "acc": true
+  },
+  "crosschop": {
+   "acc": 80,
+   "crit": 2
+  },
+  "crosspoison": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "psn"
+    }
+   ],
+   "crit": 2
+  },
+  "crunch": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "crushclaw": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "crushgrip": {
+   "acc": 100
+  },
+  "curse": {
+   "acc": true
+  },
+  "cut": {
+   "acc": 95
+  },
+  "darkestlariat": {
+   "acc": 100
+  },
+  "darkpulse": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "darkvoid": {
+   "acc": 50
+  },
+  "dazzlinggleam": {
+   "acc": 100
+  },
+  "decorate": {
+   "acc": true
+  },
+  "defendorder": {
+   "acc": true
+  },
+  "defensecurl": {
+   "acc": true
+  },
+  "defog": {
+   "acc": true
+  },
+  "destinybond": {
+   "acc": true
+  },
+  "detect": {
+   "acc": true
+  },
+  "devastatingdrake": {
+   "acc": true
+  },
+  "diamondstorm": {
+   "acc": 95
+  },
+  "dig": {
+   "acc": 100
+  },
+  "direclaw": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "rs": [
+      "psn",
+      "par",
+      "slp"
+     ]
+    }
+   ]
+  },
+  "disable": {
+   "acc": 100
+  },
+  "disarmingvoice": {
+   "acc": true
+  },
+  "discharge": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "dive": {
+   "acc": 100
+  },
+  "dizzypunch": {
+   "acc": 100
+  },
+  "doodle": {
+   "acc": 100
+  },
+  "doomdesire": {
+   "acc": 100
+  },
+  "doubleedge": {
+   "acc": 100
+  },
+  "doublehit": {
+   "acc": 90
+  },
+  "doubleironbash": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "doublekick": {
+   "acc": 100
+  },
+  "doubleshock": {
+   "acc": 100
+  },
+  "doubleslap": {
+   "acc": 85
+  },
+  "doubleteam": {
+   "acc": true
+  },
+  "dracometeor": {
+   "acc": 90
+  },
+  "dragonascent": {
+   "acc": 100
+  },
+  "dragonbreath": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "dragoncheer": {
+   "acc": true
+  },
+  "dragonclaw": {
+   "acc": 100
+  },
+  "dragondance": {
+   "acc": true
+  },
+  "dragondarts": {
+   "acc": 100
+  },
+  "dragonenergy": {
+   "acc": 100
+  },
+  "dragonhammer": {
+   "acc": 100
+  },
+  "dragonpulse": {
+   "acc": 100
+  },
+  "dragonrage": {
+   "acc": 100
+  },
+  "dragonrush": {
+   "acc": 75,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "dragontail": {
+   "acc": 90
+  },
+  "drainingkiss": {
+   "acc": 100
+  },
+  "drainpunch": {
+   "acc": 100
+  },
+  "dreameater": {
+   "acc": 100
+  },
+  "drillpeck": {
+   "acc": 100
+  },
+  "drillrun": {
+   "acc": 95,
+   "crit": 2
+  },
+  "drumbeating": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "dualchop": {
+   "acc": 90
+  },
+  "dualwingbeat": {
+   "acc": 90
+  },
+  "dynamaxcannon": {
+   "acc": 100
+  },
+  "dynamicpunch": {
+   "acc": 50
+  },
+  "earthpower": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "earthquake": {
+   "acc": 100
+  },
+  "echoedvoice": {
+   "acc": 100
+  },
+  "eerieimpulse": {
+   "acc": 100
+  },
+  "eeriespell": {
+   "acc": 100
+  },
+  "eggbomb": {
+   "acc": 75
+  },
+  "electricterrain": {
+   "acc": true
+  },
+  "electrify": {
+   "acc": true
+  },
+  "electroball": {
+   "acc": 100
+  },
+  "electrodrift": {
+   "acc": 100
+  },
+  "electroshot": {
+   "acc": 100
+  },
+  "electroweb": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "embargo": {
+   "acc": 100
+  },
+  "ember": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "encore": {
+   "acc": 100
+  },
+  "endeavor": {
+   "acc": 100
+  },
+  "endure": {
+   "acc": true
+  },
+  "energyball": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "entrainment": {
+   "acc": 100
+  },
+  "eruption": {
+   "acc": 100
+  },
+  "esperwing": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ],
+   "crit": 2
+  },
+  "eternabeam": {
+   "acc": 90
+  },
+  "expandingforce": {
+   "acc": 100
+  },
+  "explosion": {
+   "acc": 100
+  },
+  "extrasensory": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "extremeevoboost": {
+   "acc": true
+  },
+  "extremespeed": {
+   "acc": 100
+  },
+  "facade": {
+   "acc": 100
+  },
+  "fairylock": {
+   "acc": true
+  },
+  "fairywind": {
+   "acc": 100
+  },
+  "fakeout": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "fl": 1
+    }
+   ]
+  },
+  "faketears": {
+   "acc": 100
+  },
+  "falsesurrender": {
+   "acc": true
+  },
+  "falseswipe": {
+   "acc": 100
+  },
+  "featherdance": {
+   "acc": 100
+  },
+  "feint": {
+   "acc": 100
+  },
+  "feintattack": {
+   "acc": true
+  },
+  "fellstinger": {
+   "acc": 100
+  },
+  "ficklebeam": {
+   "acc": 100
+  },
+  "fierydance": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "sb": {
+      "spa": 1
+     }
+    }
+   ]
+  },
+  "fierywrath": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "filletaway": {
+   "acc": true
+  },
+  "finalgambit": {
+   "acc": 100
+  },
+  "fireblast": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "firefang": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    },
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "firelash": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "firepledge": {
+   "acc": 100
+  },
+  "firepunch": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "firespin": {
+   "acc": 85
+  },
+  "firstimpression": {
+   "acc": 100
+  },
+  "fishiousrend": {
+   "acc": 100
+  },
+  "fissure": {
+   "acc": 30,
+   "ohko": 1
+  },
+  "flail": {
+   "acc": 100
+  },
+  "flameburst": {
+   "acc": 100
+  },
+  "flamecharge": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "flamethrower": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "flamewheel": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "flareblitz": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "flash": {
+   "acc": 100
+  },
+  "flashcannon": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "flatter": {
+   "acc": 100
+  },
+  "fleurcannon": {
+   "acc": 90
+  },
+  "fling": {
+   "acc": 100
+  },
+  "flipturn": {
+   "acc": 100
+  },
+  "floatyfall": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "floralhealing": {
+   "acc": true
+  },
+  "flowershield": {
+   "acc": true
+  },
+  "flowertrick": {
+   "acc": true,
+   "crit": 9
+  },
+  "fly": {
+   "acc": 95
+  },
+  "flyingpress": {
+   "acc": 95
+  },
+  "focusblast": {
+   "acc": 70,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "focusenergy": {
+   "acc": true
+  },
+  "focuspunch": {
+   "acc": 100
+  },
+  "followme": {
+   "acc": true
+  },
+  "forcepalm": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "foresight": {
+   "acc": true
+  },
+  "forestscurse": {
+   "acc": 100
+  },
+  "foulplay": {
+   "acc": 100
+  },
+  "freezedry": {
+   "acc": 100
+  },
+  "freezeshock": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "freezingglare": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  },
+  "freezyfrost": {
+   "acc": 90
+  },
+  "frenzyplant": {
+   "acc": 90
+  },
+  "frostbreath": {
+   "acc": 100,
+   "crit": 9
+  },
+  "frustration": {
+   "acc": 100
+  },
+  "furyattack": {
+   "acc": 85
+  },
+  "furycutter": {
+   "acc": 95
+  },
+  "furyswipes": {
+   "acc": 80
+  },
+  "fusionbolt": {
+   "acc": 100
+  },
+  "fusionflare": {
+   "acc": 100
+  },
+  "futuresight": {
+   "acc": 100
+  },
+  "gastroacid": {
+   "acc": 100
+  },
+  "geargrind": {
+   "acc": 90
+  },
+  "gearup": {
+   "acc": true
+  },
+  "genesissupernova": {
+   "acc": true
+  },
+  "geomancy": {
+   "acc": true
+  },
+  "gigadrain": {
+   "acc": 100
+  },
+  "gigaimpact": {
+   "acc": 90
+  },
+  "gigatonhammer": {
+   "acc": 100
+  },
+  "gigavolthavoc": {
+   "acc": true
+  },
+  "glaciallance": {
+   "acc": 100
+  },
+  "glaciate": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "glaiverush": {
+   "acc": 100
+  },
+  "glare": {
+   "acc": 100
+  },
+  "glitzyglow": {
+   "acc": 95
+  },
+  "gmaxbefuddle": {
+   "acc": true
+  },
+  "gmaxcannonade": {
+   "acc": true
+  },
+  "gmaxcentiferno": {
+   "acc": true
+  },
+  "gmaxchistrike": {
+   "acc": true
+  },
+  "gmaxcuddle": {
+   "acc": true
+  },
+  "gmaxdepletion": {
+   "acc": true
+  },
+  "gmaxdrumsolo": {
+   "acc": true
+  },
+  "gmaxfinale": {
+   "acc": true
+  },
+  "gmaxfireball": {
+   "acc": true
+  },
+  "gmaxfoamburst": {
+   "acc": true
+  },
+  "gmaxgoldrush": {
+   "acc": true
+  },
+  "gmaxgravitas": {
+   "acc": true
+  },
+  "gmaxhydrosnipe": {
+   "acc": true
+  },
+  "gmaxmalodor": {
+   "acc": true
+  },
+  "gmaxmeltdown": {
+   "acc": true
+  },
+  "gmaxoneblow": {
+   "acc": true
+  },
+  "gmaxrapidflow": {
+   "acc": true
+  },
+  "gmaxreplenish": {
+   "acc": true
+  },
+  "gmaxresonance": {
+   "acc": true
+  },
+  "gmaxsandblast": {
+   "acc": true
+  },
+  "gmaxsmite": {
+   "acc": true
+  },
+  "gmaxsnooze": {
+   "acc": true
+  },
+  "gmaxsteelsurge": {
+   "acc": true
+  },
+  "gmaxstonesurge": {
+   "acc": true
+  },
+  "gmaxstunshock": {
+   "acc": true
+  },
+  "gmaxsweetness": {
+   "acc": true
+  },
+  "gmaxtartness": {
+   "acc": true
+  },
+  "gmaxterror": {
+   "acc": true
+  },
+  "gmaxvinelash": {
+   "acc": true
+  },
+  "gmaxvolcalith": {
+   "acc": true
+  },
+  "gmaxvoltcrash": {
+   "acc": true
+  },
+  "gmaxwildfire": {
+   "acc": true
+  },
+  "gmaxwindrage": {
+   "acc": true
+  },
+  "grassknot": {
+   "acc": 100
+  },
+  "grasspledge": {
+   "acc": 100
+  },
+  "grasswhistle": {
+   "acc": 55
+  },
+  "grassyglide": {
+   "acc": 100
+  },
+  "grassyterrain": {
+   "acc": true
+  },
+  "gravapple": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "gravity": {
+   "acc": true
+  },
+  "growl": {
+   "acc": 100
+  },
+  "growth": {
+   "acc": true
+  },
+  "grudge": {
+   "acc": true
+  },
+  "guardianofalola": {
+   "acc": true
+  },
+  "guardsplit": {
+   "acc": true
+  },
+  "guardswap": {
+   "acc": true
+  },
+  "guillotine": {
+   "acc": 30,
+   "ohko": 1
+  },
+  "gunkshot": {
+   "acc": 80,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "gust": {
+   "acc": 100
+  },
+  "gyroball": {
+   "acc": 100
+  },
+  "hail": {
+   "acc": true
+  },
+  "hammerarm": {
+   "acc": 90
+  },
+  "happyhour": {
+   "acc": true
+  },
+  "harden": {
+   "acc": true
+  },
+  "hardpress": {
+   "acc": 100
+  },
+  "haze": {
+   "acc": true
+  },
+  "headbutt": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "headcharge": {
+   "acc": 100
+  },
+  "headlongrush": {
+   "acc": 100
+  },
+  "headsmash": {
+   "acc": 80
+  },
+  "healbell": {
+   "acc": true
+  },
+  "healblock": {
+   "acc": 100
+  },
+  "healingwish": {
+   "acc": true
+  },
+  "healorder": {
+   "acc": true
+  },
+  "healpulse": {
+   "acc": true
+  },
+  "heartstamp": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "heartswap": {
+   "acc": true
+  },
+  "heatcrash": {
+   "acc": 100
+  },
+  "heatwave": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "heavyslam": {
+   "acc": 100
+  },
+  "helpinghand": {
+   "acc": true
+  },
+  "hex": {
+   "acc": 100
+  },
+  "hiddenpower": {
+   "acc": 100
+  },
+  "hiddenpowerbug": {
+   "acc": 100
+  },
+  "hiddenpowerdark": {
+   "acc": 100
+  },
+  "hiddenpowerdragon": {
+   "acc": 100
+  },
+  "hiddenpowerelectric": {
+   "acc": 100
+  },
+  "hiddenpowerfighting": {
+   "acc": 100
+  },
+  "hiddenpowerfire": {
+   "acc": 100
+  },
+  "hiddenpowerflying": {
+   "acc": 100
+  },
+  "hiddenpowerghost": {
+   "acc": 100
+  },
+  "hiddenpowergrass": {
+   "acc": 100
+  },
+  "hiddenpowerground": {
+   "acc": 100
+  },
+  "hiddenpowerice": {
+   "acc": 100
+  },
+  "hiddenpowerpoison": {
+   "acc": 100
+  },
+  "hiddenpowerpsychic": {
+   "acc": 100
+  },
+  "hiddenpowerrock": {
+   "acc": 100
+  },
+  "hiddenpowersteel": {
+   "acc": 100
+  },
+  "hiddenpowerwater": {
+   "acc": 100
+  },
+  "highhorsepower": {
+   "acc": 95
+  },
+  "highjumpkick": {
+   "acc": 90
+  },
+  "holdback": {
+   "acc": 100
+  },
+  "holdhands": {
+   "acc": true
+  },
+  "honeclaws": {
+   "acc": true
+  },
+  "hornattack": {
+   "acc": 100
+  },
+  "horndrill": {
+   "acc": 30,
+   "ohko": 1
+  },
+  "hornleech": {
+   "acc": 100
+  },
+  "howl": {
+   "acc": true
+  },
+  "hurricane": {
+   "acc": 70
+  },
+  "hydrocannon": {
+   "acc": 90
+  },
+  "hydropump": {
+   "acc": 80
+  },
+  "hydrosteam": {
+   "acc": 100
+  },
+  "hydrovortex": {
+   "acc": true
+  },
+  "hyperbeam": {
+   "acc": 90
+  },
+  "hyperdrill": {
+   "acc": 100
+  },
+  "hyperfang": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "hyperspacefury": {
+   "acc": true
+  },
+  "hyperspacehole": {
+   "acc": true
+  },
+  "hypervoice": {
+   "acc": 100
+  },
+  "hypnosis": {
+   "acc": 60
+  },
+  "iceball": {
+   "acc": 90
+  },
+  "icebeam": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  },
+  "iceburn": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "icefang": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    },
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "icehammer": {
+   "acc": 90
+  },
+  "icepunch": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  },
+  "iceshard": {
+   "acc": 100
+  },
+  "icespinner": {
+   "acc": 100
+  },
+  "iciclecrash": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "iciclespear": {
+   "acc": 100
+  },
+  "icywind": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "imprison": {
+   "acc": true
+  },
+  "incinerate": {
+   "acc": 100
+  },
+  "infernalparade": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "inferno": {
+   "acc": 50,
+   "sec": [
+    {
+     "c": 100,
+     "st": "brn"
+    }
+   ]
+  },
+  "infernooverdrive": {
+   "acc": true
+  },
+  "infestation": {
+   "acc": 100
+  },
+  "ingrain": {
+   "acc": true
+  },
+  "instruct": {
+   "acc": true
+  },
+  "iondeluge": {
+   "acc": true
+  },
+  "irondefense": {
+   "acc": true
+  },
+  "ironhead": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "irontail": {
+   "acc": 75,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "ivycudgel": {
+   "acc": 100,
+   "crit": 2
+  },
+  "jawlock": {
+   "acc": 100
+  },
+  "jetpunch": {
+   "acc": 100
+  },
+  "judgment": {
+   "acc": 100
+  },
+  "jumpkick": {
+   "acc": 95
+  },
+  "junglehealing": {
+   "acc": true
+  },
+  "karatechop": {
+   "acc": 100,
+   "crit": 2
+  },
+  "kinesis": {
+   "acc": 80
+  },
+  "kingsshield": {
+   "acc": true
+  },
+  "knockoff": {
+   "acc": 100
+  },
+  "kowtowcleave": {
+   "acc": true
+  },
+  "landswrath": {
+   "acc": 100
+  },
+  "laserfocus": {
+   "acc": true
+  },
+  "lashout": {
+   "acc": 100
+  },
+  "lastresort": {
+   "acc": 100
+  },
+  "lastrespects": {
+   "acc": 100
+  },
+  "lavaplume": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "leafage": {
+   "acc": 100
+  },
+  "leafblade": {
+   "acc": 100,
+   "crit": 2
+  },
+  "leafstorm": {
+   "acc": 90
+  },
+  "leaftornado": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "leechlife": {
+   "acc": 100
+  },
+  "leechseed": {
+   "acc": 90
+  },
+  "leer": {
+   "acc": 100
+  },
+  "letssnuggleforever": {
+   "acc": true
+  },
+  "lick": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "lifedew": {
+   "acc": true
+  },
+  "lightofruin": {
+   "acc": 90
+  },
+  "lightscreen": {
+   "acc": true
+  },
+  "lightthatburnsthesky": {
+   "acc": true
+  },
+  "liquidation": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "lockon": {
+   "acc": true
+  },
+  "lovelykiss": {
+   "acc": 75
+  },
+  "lowkick": {
+   "acc": 100
+  },
+  "lowsweep": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "luckychant": {
+   "acc": true
+  },
+  "luminacrash": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spd": -2
+     }
+    }
+   ]
+  },
+  "lunarblessing": {
+   "acc": true
+  },
+  "lunardance": {
+   "acc": true
+  },
+  "lunge": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "lusterpurge": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "machpunch": {
+   "acc": 100
+  },
+  "magicalleaf": {
+   "acc": true
+  },
+  "magicaltorque": {
+   "acc": 100
+  },
+  "magiccoat": {
+   "acc": true
+  },
+  "magicpowder": {
+   "acc": 100
+  },
+  "magicroom": {
+   "acc": true
+  },
+  "magmastorm": {
+   "acc": 75
+  },
+  "magnetbomb": {
+   "acc": true
+  },
+  "magneticflux": {
+   "acc": true
+  },
+  "magnetrise": {
+   "acc": true
+  },
+  "magnitude": {
+   "acc": 100
+  },
+  "makeitrain": {
+   "acc": 95
+  },
+  "maliciousmoonsault": {
+   "acc": true
+  },
+  "malignantchain": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "st": "tox"
+    }
+   ]
+  },
+  "matblock": {
+   "acc": true
+  },
+  "matchagotcha": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 20,
+     "st": "brn"
+    }
+   ]
+  },
+  "maxairstream": {
+   "acc": true
+  },
+  "maxdarkness": {
+   "acc": true
+  },
+  "maxflare": {
+   "acc": true
+  },
+  "maxflutterby": {
+   "acc": true
+  },
+  "maxgeyser": {
+   "acc": true
+  },
+  "maxguard": {
+   "acc": true
+  },
+  "maxhailstorm": {
+   "acc": true
+  },
+  "maxknuckle": {
+   "acc": true
+  },
+  "maxlightning": {
+   "acc": true
+  },
+  "maxmindstorm": {
+   "acc": true
+  },
+  "maxooze": {
+   "acc": true
+  },
+  "maxovergrowth": {
+   "acc": true
+  },
+  "maxphantasm": {
+   "acc": true
+  },
+  "maxquake": {
+   "acc": true
+  },
+  "maxrockfall": {
+   "acc": true
+  },
+  "maxstarfall": {
+   "acc": true
+  },
+  "maxsteelspike": {
+   "acc": true
+  },
+  "maxstrike": {
+   "acc": true
+  },
+  "maxwyrmwind": {
+   "acc": true
+  },
+  "meanlook": {
+   "acc": true
+  },
+  "meditate": {
+   "acc": true
+  },
+  "mefirst": {
+   "acc": true
+  },
+  "megadrain": {
+   "acc": 100
+  },
+  "megahorn": {
+   "acc": 85
+  },
+  "megakick": {
+   "acc": 75
+  },
+  "megapunch": {
+   "acc": 85
+  },
+  "memento": {
+   "acc": 100
+  },
+  "menacingmoonrazemaelstrom": {
+   "acc": true
+  },
+  "metalburst": {
+   "acc": 100
+  },
+  "metalclaw": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 10,
+     "sb": {
+      "atk": 1
+     }
+    }
+   ]
+  },
+  "metalsound": {
+   "acc": 100
+  },
+  "meteorassault": {
+   "acc": 100
+  },
+  "meteorbeam": {
+   "acc": 90
+  },
+  "meteormash": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 20,
+     "sb": {
+      "atk": 1
+     }
+    }
+   ]
+  },
+  "metronome": {
+   "acc": true
+  },
+  "mightycleave": {
+   "acc": 100
+  },
+  "milkdrink": {
+   "acc": true
+  },
+  "mimic": {
+   "acc": true
+  },
+  "mindblown": {
+   "acc": 100
+  },
+  "mindreader": {
+   "acc": true
+  },
+  "minimize": {
+   "acc": true
+  },
+  "miracleeye": {
+   "acc": true
+  },
+  "mirrorcoat": {
+   "acc": 100
+  },
+  "mirrormove": {
+   "acc": true
+  },
+  "mirrorshot": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "mist": {
+   "acc": true
+  },
+  "mistball": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "mistyexplosion": {
+   "acc": 100
+  },
+  "mistyterrain": {
+   "acc": true
+  },
+  "moonblast": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "moongeistbeam": {
+   "acc": 100
+  },
+  "moonlight": {
+   "acc": true
+  },
+  "morningsun": {
+   "acc": true
+  },
+  "mortalspin": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "st": "psn"
+    }
+   ]
+  },
+  "mountaingale": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "mudbomb": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "muddywater": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "mudshot": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "mudslap": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "mudsport": {
+   "acc": true
+  },
+  "multiattack": {
+   "acc": 100
+  },
+  "mysticalfire": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "mysticalpower": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spa": 1
+     }
+    }
+   ]
+  },
+  "nastyplot": {
+   "acc": true
+  },
+  "naturalgift": {
+   "acc": 100
+  },
+  "naturepower": {
+   "acc": true
+  },
+  "naturesmadness": {
+   "acc": 90
+  },
+  "needlearm": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "neverendingnightmare": {
+   "acc": true
+  },
+  "nightdaze": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 40,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "nightmare": {
+   "acc": 100
+  },
+  "nightshade": {
+   "acc": 100
+  },
+  "nightslash": {
+   "acc": 100,
+   "crit": 2
+  },
+  "nihillight": {
+   "acc": 100
+  },
+  "nobleroar": {
+   "acc": 100
+  },
+  "noretreat": {
+   "acc": true
+  },
+  "noxioustorque": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "nuzzle": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "st": "par"
+    }
+   ]
+  },
+  "oblivionwing": {
+   "acc": 100
+  },
+  "obstruct": {
+   "acc": 100
+  },
+  "oceanicoperetta": {
+   "acc": true
+  },
+  "octazooka": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "accuracy": -1
+     }
+    }
+   ]
+  },
+  "octolock": {
+   "acc": 100
+  },
+  "odorsleuth": {
+   "acc": true
+  },
+  "ominouswind": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "sb": {
+      "atk": 1,
+      "def": 1,
+      "spa": 1,
+      "spd": 1,
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "orderup": {
+   "acc": 100
+  },
+  "originpulse": {
+   "acc": 85
+  },
+  "outrage": {
+   "acc": 100
+  },
+  "overdrive": {
+   "acc": 100
+  },
+  "overheat": {
+   "acc": 90
+  },
+  "painsplit": {
+   "acc": true
+  },
+  "paraboliccharge": {
+   "acc": 100
+  },
+  "partingshot": {
+   "acc": 100
+  },
+  "payback": {
+   "acc": 100
+  },
+  "payday": {
+   "acc": 100
+  },
+  "peck": {
+   "acc": 100
+  },
+  "perishsong": {
+   "acc": true
+  },
+  "petalblizzard": {
+   "acc": 100
+  },
+  "petaldance": {
+   "acc": 100
+  },
+  "phantomforce": {
+   "acc": 100
+  },
+  "photongeyser": {
+   "acc": 100
+  },
+  "pikapapow": {
+   "acc": true
+  },
+  "pinmissile": {
+   "acc": 95
+  },
+  "plasmafists": {
+   "acc": 100
+  },
+  "playnice": {
+   "acc": true
+  },
+  "playrough": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "pluck": {
+   "acc": 100
+  },
+  "poisonfang": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "st": "tox"
+    }
+   ]
+  },
+  "poisongas": {
+   "acc": 90
+  },
+  "poisonjab": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "poisonpowder": {
+   "acc": 75
+  },
+  "poisonsting": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "poisontail": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "psn"
+    }
+   ],
+   "crit": 2
+  },
+  "pollenpuff": {
+   "acc": 100
+  },
+  "poltergeist": {
+   "acc": 90
+  },
+  "populationbomb": {
+   "acc": 90
+  },
+  "pounce": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "pound": {
+   "acc": 100
+  },
+  "powder": {
+   "acc": 100
+  },
+  "powdersnow": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  },
+  "powergem": {
+   "acc": 100
+  },
+  "powershift": {
+   "acc": true
+  },
+  "powersplit": {
+   "acc": true
+  },
+  "powerswap": {
+   "acc": true
+  },
+  "powertrick": {
+   "acc": true
+  },
+  "powertrip": {
+   "acc": 100
+  },
+  "poweruppunch": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "atk": 1
+     }
+    }
+   ]
+  },
+  "powerwhip": {
+   "acc": 85
+  },
+  "precipiceblades": {
+   "acc": 85
+  },
+  "present": {
+   "acc": 90
+  },
+  "prismaticlaser": {
+   "acc": 100
+  },
+  "protect": {
+   "acc": true
+  },
+  "psybeam": {
+   "acc": 100
+  },
+  "psyblade": {
+   "acc": 100
+  },
+  "psychic": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "psychicfangs": {
+   "acc": 100
+  },
+  "psychicnoise": {
+   "acc": 100
+  },
+  "psychicterrain": {
+   "acc": true
+  },
+  "psychoboost": {
+   "acc": 90
+  },
+  "psychocut": {
+   "acc": 100,
+   "crit": 2
+  },
+  "psychoshift": {
+   "acc": 100
+  },
+  "psychup": {
+   "acc": true
+  },
+  "psyshieldbash": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "def": 1
+     }
+    }
+   ]
+  },
+  "psyshock": {
+   "acc": 100
+  },
+  "psystrike": {
+   "acc": 100
+  },
+  "psywave": {
+   "acc": 100
+  },
+  "pulverizingpancake": {
+   "acc": true
+  },
+  "punishment": {
+   "acc": 100
+  },
+  "purify": {
+   "acc": true
+  },
+  "pursuit": {
+   "acc": 100
+  },
+  "pyroball": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 10,
+     "st": "brn"
+    }
+   ]
+  },
+  "quash": {
+   "acc": 100
+  },
+  "quickattack": {
+   "acc": 100
+  },
+  "quickguard": {
+   "acc": true
+  },
+  "quiverdance": {
+   "acc": true
+  },
+  "rage": {
+   "acc": 100
+  },
+  "ragefist": {
+   "acc": 100
+  },
+  "ragepowder": {
+   "acc": true
+  },
+  "ragingbull": {
+   "acc": 100
+  },
+  "ragingfury": {
+   "acc": 100
+  },
+  "raindance": {
+   "acc": true
+  },
+  "rapidspin": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "razorleaf": {
+   "acc": 95,
+   "crit": 2
+  },
+  "razorshell": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "razorwind": {
+   "acc": 100,
+   "crit": 2
+  },
+  "recover": {
+   "acc": true
+  },
+  "recycle": {
+   "acc": true
+  },
+  "reflect": {
+   "acc": true
+  },
+  "reflecttype": {
+   "acc": true
+  },
+  "refresh": {
+   "acc": true
+  },
+  "relicsong": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "slp"
+    }
+   ]
+  },
+  "rest": {
+   "acc": true
+  },
+  "retaliate": {
+   "acc": 100
+  },
+  "return": {
+   "acc": 100
+  },
+  "revelationdance": {
+   "acc": 100
+  },
+  "revenge": {
+   "acc": 100
+  },
+  "reversal": {
+   "acc": 100
+  },
+  "revivalblessing": {
+   "acc": true
+  },
+  "risingvoltage": {
+   "acc": 100
+  },
+  "roar": {
+   "acc": true
+  },
+  "roaroftime": {
+   "acc": 90
+  },
+  "rockblast": {
+   "acc": 90
+  },
+  "rockclimb": {
+   "acc": 85
+  },
+  "rockpolish": {
+   "acc": true
+  },
+  "rockslide": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "rocksmash": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "rockthrow": {
+   "acc": 90
+  },
+  "rocktomb": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spe": -1
+     }
+    }
+   ]
+  },
+  "rockwrecker": {
+   "acc": 90
+  },
+  "roleplay": {
+   "acc": true
+  },
+  "rollingkick": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "rollout": {
+   "acc": 90
+  },
+  "roost": {
+   "acc": true
+  },
+  "rototiller": {
+   "acc": true
+  },
+  "round": {
+   "acc": 100
+  },
+  "ruination": {
+   "acc": 90
+  },
+  "sacredfire": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 50,
+     "st": "brn"
+    }
+   ]
+  },
+  "sacredsword": {
+   "acc": 100
+  },
+  "safeguard": {
+   "acc": true
+  },
+  "saltcure": {
+   "acc": 100
+  },
+  "sandattack": {
+   "acc": 100
+  },
+  "sandsearstorm": {
+   "acc": 80,
+   "sec": [
+    {
+     "c": 20,
+     "st": "brn"
+    }
+   ]
+  },
+  "sandstorm": {
+   "acc": true
+  },
+  "sandtomb": {
+   "acc": 85
+  },
+  "sappyseed": {
+   "acc": 90
+  },
+  "savagespinout": {
+   "acc": true
+  },
+  "scald": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "scaleshot": {
+   "acc": 90
+  },
+  "scaryface": {
+   "acc": 100
+  },
+  "scorchingsands": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "scratch": {
+   "acc": 100
+  },
+  "screech": {
+   "acc": 100
+  },
+  "searingshot": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "searingsunrazesmash": {
+   "acc": true
+  },
+  "secretpower": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "secretsword": {
+   "acc": 100
+  },
+  "seedbomb": {
+   "acc": 100
+  },
+  "seedflare": {
+   "acc": 85,
+   "sec": [
+    {
+     "c": 40,
+     "b": {
+      "spd": -2
+     }
+    }
+   ]
+  },
+  "seismictoss": {
+   "acc": 100
+  },
+  "selfdestruct": {
+   "acc": 100
+  },
+  "shadowball": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "b": {
+      "spd": -1
+     }
+    }
+   ]
+  },
+  "shadowbone": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "shadowclaw": {
+   "acc": 100,
+   "crit": 2
+  },
+  "shadowforce": {
+   "acc": 100
+  },
+  "shadowpunch": {
+   "acc": true
+  },
+  "shadowsneak": {
+   "acc": 100
+  },
+  "sharpen": {
+   "acc": true
+  },
+  "shatteredpsyche": {
+   "acc": true
+  },
+  "shedtail": {
+   "acc": true
+  },
+  "sheercold": {
+   "acc": 30,
+   "ohko": 1
+  },
+  "shellsidearm": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "st": "psn"
+    }
+   ]
+  },
+  "shellsmash": {
+   "acc": true
+  },
+  "shelltrap": {
+   "acc": 100
+  },
+  "shelter": {
+   "acc": true
+  },
+  "shiftgear": {
+   "acc": true
+  },
+  "shockwave": {
+   "acc": true
+  },
+  "shoreup": {
+   "acc": true
+  },
+  "signalbeam": {
+   "acc": 100
+  },
+  "silktrap": {
+   "acc": true
+  },
+  "silverwind": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "sb": {
+      "atk": 1,
+      "def": 1,
+      "spa": 1,
+      "spd": 1,
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "simplebeam": {
+   "acc": 100
+  },
+  "sing": {
+   "acc": 55
+  },
+  "sinisterarrowraid": {
+   "acc": true
+  },
+  "sizzlyslide": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "st": "brn"
+    }
+   ]
+  },
+  "sketch": {
+   "acc": true
+  },
+  "skillswap": {
+   "acc": true
+  },
+  "skittersmack": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "skullbash": {
+   "acc": 100
+  },
+  "skyattack": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ],
+   "crit": 2
+  },
+  "skydrop": {
+   "acc": 100
+  },
+  "skyuppercut": {
+   "acc": 90
+  },
+  "slackoff": {
+   "acc": true
+  },
+  "slam": {
+   "acc": 75
+  },
+  "slash": {
+   "acc": 100,
+   "crit": 2
+  },
+  "sleeppowder": {
+   "acc": 75
+  },
+  "sleeptalk": {
+   "acc": true
+  },
+  "sludge": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "sludgebomb": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "psn"
+    }
+   ]
+  },
+  "sludgewave": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "psn"
+    }
+   ]
+  },
+  "smackdown": {
+   "acc": 100
+  },
+  "smartstrike": {
+   "acc": true
+  },
+  "smellingsalts": {
+   "acc": 100
+  },
+  "smog": {
+   "acc": 70,
+   "sec": [
+    {
+     "c": 40,
+     "st": "psn"
+    }
+   ]
+  },
+  "smokescreen": {
+   "acc": 100
+  },
+  "snaptrap": {
+   "acc": 100
+  },
+  "snarl": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "snatch": {
+   "acc": true
+  },
+  "snipeshot": {
+   "acc": 100,
+   "crit": 2
+  },
+  "snore": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "snowscape": {
+   "acc": true
+  },
+  "soak": {
+   "acc": 100
+  },
+  "softboiled": {
+   "acc": true
+  },
+  "solarbeam": {
+   "acc": 100
+  },
+  "solarblade": {
+   "acc": 100
+  },
+  "sonicboom": {
+   "acc": 90
+  },
+  "soulstealing7starstrike": {
+   "acc": true
+  },
+  "spacialrend": {
+   "acc": 95,
+   "crit": 2
+  },
+  "spark": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "sparklingaria": {
+   "acc": 100
+  },
+  "sparklyswirl": {
+   "acc": 85
+  },
+  "spectralthief": {
+   "acc": 100
+  },
+  "speedswap": {
+   "acc": true
+  },
+  "spicyextract": {
+   "acc": true
+  },
+  "spiderweb": {
+   "acc": true
+  },
+  "spikecannon": {
+   "acc": 100
+  },
+  "spikes": {
+   "acc": true
+  },
+  "spikyshield": {
+   "acc": true
+  },
+  "spinout": {
+   "acc": 100
+  },
+  "spiritbreak": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "spiritshackle": {
+   "acc": 100
+  },
+  "spite": {
+   "acc": 100
+  },
+  "spitup": {
+   "acc": 100
+  },
+  "splash": {
+   "acc": true
+  },
+  "splinteredstormshards": {
+   "acc": true
+  },
+  "splishysplash": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "spore": {
+   "acc": 100
+  },
+  "spotlight": {
+   "acc": true
+  },
+  "springtidestorm": {
+   "acc": 80,
+   "sec": [
+    {
+     "c": 30,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "stealthrock": {
+   "acc": true
+  },
+  "steameruption": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 30,
+     "st": "brn"
+    }
+   ]
+  },
+  "steamroller": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "steelbeam": {
+   "acc": 95
+  },
+  "steelroller": {
+   "acc": 100
+  },
+  "steelwing": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "sb": {
+      "def": 1
+     }
+    }
+   ]
+  },
+  "stickyweb": {
+   "acc": true
+  },
+  "stockpile": {
+   "acc": true
+  },
+  "stokedsparksurfer": {
+   "acc": true,
+   "sec": [
+    {
+     "c": 100,
+     "st": "par"
+    }
+   ]
+  },
+  "stomp": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "stompingtantrum": {
+   "acc": 100
+  },
+  "stoneaxe": {
+   "acc": 90
+  },
+  "stoneedge": {
+   "acc": 80,
+   "crit": 2
+  },
+  "storedpower": {
+   "acc": 100
+  },
+  "stormthrow": {
+   "acc": 100,
+   "crit": 9
+  },
+  "strangesteam": {
+   "acc": 95
+  },
+  "strength": {
+   "acc": 100
+  },
+  "strengthsap": {
+   "acc": 100
+  },
+  "stringshot": {
+   "acc": 95
+  },
+  "struggle": {
+   "acc": true
+  },
+  "strugglebug": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "spa": -1
+     }
+    }
+   ]
+  },
+  "stuffcheeks": {
+   "acc": true
+  },
+  "stunspore": {
+   "acc": 75
+  },
+  "submission": {
+   "acc": 80
+  },
+  "substitute": {
+   "acc": true
+  },
+  "subzeroslammer": {
+   "acc": true
+  },
+  "suckerpunch": {
+   "acc": 100
+  },
+  "sunnyday": {
+   "acc": true
+  },
+  "sunsteelstrike": {
+   "acc": 100
+  },
+  "supercellslam": {
+   "acc": 95
+  },
+  "superfang": {
+   "acc": 90
+  },
+  "superpower": {
+   "acc": 100
+  },
+  "supersonic": {
+   "acc": 55
+  },
+  "supersonicskystrike": {
+   "acc": true
+  },
+  "surf": {
+   "acc": 100
+  },
+  "surgingstrikes": {
+   "acc": 100,
+   "crit": 9
+  },
+  "swagger": {
+   "acc": 85
+  },
+  "swallow": {
+   "acc": true
+  },
+  "sweetkiss": {
+   "acc": 75
+  },
+  "sweetscent": {
+   "acc": 100
+  },
+  "swift": {
+   "acc": true
+  },
+  "switcheroo": {
+   "acc": 100
+  },
+  "swordsdance": {
+   "acc": true
+  },
+  "synchronoise": {
+   "acc": 100
+  },
+  "synthesis": {
+   "acc": true
+  },
+  "syrupbomb": {
+   "acc": 90
+  },
+  "tachyoncutter": {
+   "acc": true
+  },
+  "tackle": {
+   "acc": 100
+  },
+  "tailglow": {
+   "acc": true
+  },
+  "tailslap": {
+   "acc": 85
+  },
+  "tailwhip": {
+   "acc": 100
+  },
+  "tailwind": {
+   "acc": true
+  },
+  "takedown": {
+   "acc": 85
+  },
+  "takeheart": {
+   "acc": true
+  },
+  "tarshot": {
+   "acc": 100
+  },
+  "taunt": {
+   "acc": 100
+  },
+  "tearfullook": {
+   "acc": true
+  },
+  "teatime": {
+   "acc": true
+  },
+  "technoblast": {
+   "acc": 100
+  },
+  "tectonicrage": {
+   "acc": true
+  },
+  "teeterdance": {
+   "acc": 100
+  },
+  "telekinesis": {
+   "acc": true
+  },
+  "teleport": {
+   "acc": true
+  },
+  "temperflare": {
+   "acc": 100
+  },
+  "terablast": {
+   "acc": 100
+  },
+  "terastarstorm": {
+   "acc": 100
+  },
+  "terrainpulse": {
+   "acc": 100
+  },
+  "thief": {
+   "acc": 100
+  },
+  "thousandarrows": {
+   "acc": 100
+  },
+  "thousandwaves": {
+   "acc": 100
+  },
+  "thrash": {
+   "acc": 100
+  },
+  "throatchop": {
+   "acc": 100
+  },
+  "thunder": {
+   "acc": 70,
+   "sec": [
+    {
+     "c": 30,
+     "st": "par"
+    }
+   ]
+  },
+  "thunderbolt": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "par"
+    }
+   ]
+  },
+  "thundercage": {
+   "acc": 90
+  },
+  "thunderclap": {
+   "acc": 100
+  },
+  "thunderfang": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 10,
+     "st": "par"
+    },
+    {
+     "c": 10,
+     "fl": 1
+    }
+   ]
+  },
+  "thunderouskick": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "thunderpunch": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "par"
+    }
+   ]
+  },
+  "thundershock": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "par"
+    }
+   ]
+  },
+  "thunderwave": {
+   "acc": 90
+  },
+  "tickle": {
+   "acc": 100
+  },
+  "tidyup": {
+   "acc": true
+  },
+  "topsyturvy": {
+   "acc": true
+  },
+  "torchsong": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spa": 1
+     }
+    }
+   ]
+  },
+  "torment": {
+   "acc": 100
+  },
+  "toxic": {
+   "acc": 90
+  },
+  "toxicspikes": {
+   "acc": true
+  },
+  "toxicthread": {
+   "acc": 100
+  },
+  "trailblaze": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "spe": 1
+     }
+    }
+   ]
+  },
+  "transform": {
+   "acc": true
+  },
+  "triattack": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "rs": [
+      "par",
+      "brn",
+      "frz"
+     ]
+    }
+   ]
+  },
+  "trick": {
+   "acc": 100
+  },
+  "trickortreat": {
+   "acc": 100
+  },
+  "trickroom": {
+   "acc": true
+  },
+  "triplearrows": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "def": -1
+     }
+    },
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ],
+   "crit": 2
+  },
+  "tripleaxel": {
+   "acc": 90
+  },
+  "tripledive": {
+   "acc": 95
+  },
+  "triplekick": {
+   "acc": 90
+  },
+  "tropkick": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "trumpcard": {
+   "acc": true
+  },
+  "twinbeam": {
+   "acc": 100
+  },
+  "twineedle": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "st": "psn"
+    }
+   ]
+  },
+  "twinkletackle": {
+   "acc": true
+  },
+  "twister": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "upperhand": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "fl": 1
+    }
+   ]
+  },
+  "uproar": {
+   "acc": 100
+  },
+  "uturn": {
+   "acc": 100
+  },
+  "vacuumwave": {
+   "acc": 100
+  },
+  "vcreate": {
+   "acc": 95
+  },
+  "veeveevolley": {
+   "acc": true
+  },
+  "venomdrench": {
+   "acc": 100
+  },
+  "venoshock": {
+   "acc": 100
+  },
+  "victorydance": {
+   "acc": true
+  },
+  "vinewhip": {
+   "acc": 100
+  },
+  "visegrip": {
+   "acc": 100
+  },
+  "vitalthrow": {
+   "acc": true
+  },
+  "voltswitch": {
+   "acc": 100
+  },
+  "volttackle": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "par"
+    }
+   ]
+  },
+  "wakeupslap": {
+   "acc": 100
+  },
+  "waterfall": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "watergun": {
+   "acc": 100
+  },
+  "waterpledge": {
+   "acc": 100
+  },
+  "waterpulse": {
+   "acc": 100
+  },
+  "watershuriken": {
+   "acc": 100
+  },
+  "watersport": {
+   "acc": true
+  },
+  "waterspout": {
+   "acc": 100
+  },
+  "wavecrash": {
+   "acc": 100
+  },
+  "weatherball": {
+   "acc": 100
+  },
+  "whirlpool": {
+   "acc": 85
+  },
+  "whirlwind": {
+   "acc": true
+  },
+  "wickedblow": {
+   "acc": 100,
+   "crit": 9
+  },
+  "wickedtorque": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "slp"
+    }
+   ]
+  },
+  "wideguard": {
+   "acc": true
+  },
+  "wildboltstorm": {
+   "acc": 80,
+   "sec": [
+    {
+     "c": 20,
+     "st": "par"
+    }
+   ]
+  },
+  "wildcharge": {
+   "acc": 100
+  },
+  "willowisp": {
+   "acc": 85
+  },
+  "wingattack": {
+   "acc": 100
+  },
+  "wish": {
+   "acc": true
+  },
+  "withdraw": {
+   "acc": true
+  },
+  "wonderroom": {
+   "acc": true
+  },
+  "woodhammer": {
+   "acc": 100
+  },
+  "workup": {
+   "acc": true
+  },
+  "worryseed": {
+   "acc": 100
+  },
+  "wrap": {
+   "acc": 90
+  },
+  "wringout": {
+   "acc": 100
+  },
+  "xscissor": {
+   "acc": 100
+  },
+  "yawn": {
+   "acc": true
+  },
+  "zapcannon": {
+   "acc": 50,
+   "sec": [
+    {
+     "c": 100,
+     "st": "par"
+    }
+   ]
+  },
+  "zenheadbutt": {
+   "acc": 90,
+   "sec": [
+    {
+     "c": 20,
+     "fl": 1
+    }
+   ]
+  },
+  "zingzap": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 30,
+     "fl": 1
+    }
+   ]
+  },
+  "zippyzap": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 100,
+     "sb": {
+      "evasion": 1
+     }
+    }
+   ]
+  },
+  "paleowave": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 20,
+     "b": {
+      "atk": -1
+     }
+    }
+   ]
+  },
+  "shadowstrike": {
+   "acc": 95,
+   "sec": [
+    {
+     "c": 50,
+     "b": {
+      "def": -1
+     }
+    }
+   ]
+  },
+  "polarflare": {
+   "acc": 100,
+   "sec": [
+    {
+     "c": 10,
+     "st": "frz"
+    }
+   ]
+  }
  }
 }

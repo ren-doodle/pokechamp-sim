@@ -5,6 +5,7 @@
   moves     … 技の数値変更（威力・命中・PP・タイプ・分類・優先度）→ アプリが自動で計算に反映
   abilities … 中身（処理）が変わった特性の一覧 → 倍率の変更は自動で読み取り、読めないものは「要確認」として表示
   items     … 中身が変わった持ち物の一覧（同上）
+  chance    … 技の命中率・急所ランク・追加効果の確率（勝率計算のサイコロ用。本編データ＋チャンピオンズの上書き）
 """
 import json, os, re, sys, urllib.request, datetime
 
@@ -79,6 +80,56 @@ def library_handled():
     except Exception:
         return set()
 
+RANDOM_STATUS = {"triattack": ["par", "brn", "frz"], "direclaw": ["psn", "par", "slp"]}
+
+def sec_from_json(x):
+    """Showdown の secondary 1件 → {c: 確率, st: 状態, fl: ひるみ, b: 相手能力変化, sb: 自分能力変化}"""
+    o = {"c": x.get("chance", 100)}
+    if x.get("status"): o["st"] = x["status"]
+    if x.get("volatileStatus") == "flinch": o["fl"] = 1
+    if x.get("boosts"): o["b"] = x["boosts"]
+    if (x.get("self") or {}).get("boosts"): o["sb"] = x["self"]["boosts"]
+    return o
+
+def sec_from_ts(body):
+    """チャンピオンズ mod の secondary 上書きを読む（None=変更なし／[]=追加効果なし）"""
+    if re.search(r"^\t\tsecondary: (undefined|null)", body, re.M): return []
+    m = re.search(r"^\t\tsecondary: \{\n(.*?)^\t\t\},", body, re.S | re.M)
+    if not m: return None
+    b = m.group(1); o = {}
+    c = re.search(r"chance: (\d+)", b); o["c"] = int(c.group(1)) if c else 100
+    st = re.search(r"\bstatus: '(\w+)'", b)
+    if st: o["st"] = st.group(1)
+    if "volatileStatus: 'flinch'" in b: o["fl"] = 1
+    smp = re.search(r"sample\(\[(.*?)\]\)", b)
+    if smp: o["rs"] = re.findall(r"'(\w+)'", smp.group(1))
+    bo = re.search(r"^\t\t\tboosts: \{(.*?)\}", b, re.S | re.M)
+    if bo: o["b"] = {k: int(v) for k, v in re.findall(r"(\w+): (-?\d+)", bo.group(1))}
+    return [o]
+
+def build_chance(champ_src):
+    data = json.loads(urllib.request.urlopen(urllib.request.Request("https://play.pokemonshowdown.com/data/moves.json", headers=UA), timeout=60).read().decode("utf-8"))
+    champ = blocks(champ_src)
+    out = {}
+    for key, m in data.items():
+        secs = m.get("secondaries") or ([m["secondary"]] if m.get("secondary") else [])
+        e = {"acc": m.get("accuracy", True), "sec": [sec_from_json(x) for x in secs]}
+        if m.get("critRatio"): e["crit"] = m["critRatio"]
+        if m.get("willCrit"): e["crit"] = 9
+        if m.get("ohko"): e["ohko"] = 1
+        body = champ.get(key, "")
+        a = re.search(r"^\t\taccuracy: (\d+|true),", body, re.M)
+        if a: e["acc"] = True if a.group(1) == "true" else int(a.group(1))
+        cs = sec_from_ts(body)
+        if cs is not None: e["sec"] = cs
+        for x in e["sec"]:
+            if key in RANDOM_STATUS and "st" not in x and "fl" not in x and "b" not in x: x["rs"] = x.get("rs") or RANDOM_STATUS[key]
+        e["sec"] = [x for x in e["sec"] if len(x) > 1]
+        if not e["sec"]: del e["sec"]
+        out[key] = e
+    if len(out) < 500: raise RuntimeError(f"命中・追加効果データが少なすぎます（{len(out)}件）")
+    return out
+
 def main():
     out = {"source": BASE, "fetchedAt": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "moves": {}, "abilities": {}, "items": {}}
     handled = library_handled()
@@ -108,10 +159,11 @@ def main():
     if len(pp) < 500 or not out["abilities"]:
         raise RuntimeError(f"取得結果が少なすぎます（PP {len(pp)}件・特性 {len(out['abilities'])}件）。Showdown側の形式変更の可能性")
     out["pp"] = pp
+    out["chance"] = build_chance(srcs["moves"])
     path = os.path.join(ROOT, "data", "champ_changes.json")
     with open(path, "w", encoding="utf-8") as fp:
         json.dump(out, fp, ensure_ascii=False, indent=1)
-    print(f"  → data/champ_changes.json（PP{len(out['pp'])}技・技の変更{len(out['moves'])}・特性{len(out['abilities'])}・持ち物{len(out['items'])}）")
+    print(f"  → data/champ_changes.json（PP{len(out['pp'])}技・技の変更{len(out['moves'])}・特性{len(out['abilities'])}・持ち物{len(out['items'])}・命中/追加効果{len(out['chance'])}技）")
 
 if __name__ == "__main__":
     main()

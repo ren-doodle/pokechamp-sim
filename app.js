@@ -360,7 +360,7 @@ function renderTitle() {
   };
   app.querySelector('#t-setup').onclick = () => go('setup');
   app.querySelector('#t-team').onclick = () => go('team');
-  app.querySelector('#t-rule').onchange = async e => { await loadRule(e.target.value); go('title'); };
+  app.querySelector('#t-rule').onchange = async e => { await loadRule(e.target.value); DMG_CACHE.clear(); go('title'); };
 }
 
 // ================================================================ マイパーティ
@@ -966,11 +966,37 @@ async function solveGame(s0, depth, onProgress) {
   }
   return { line, final: s };
 }
+// ================================================================ 勝率（運ありで N 戦自動対戦）
+// 結果だけサイコロを振る（命中・急所・乱数16段階・まひ・ねむりのターン数・こおり・追加効果・同速）。
+// 手の選び方は運なしの読み（深さ depth）で、読み合いの場面は均衡の割合どおりにくじ引きで選ぶ。
+const LUCK_JA = { crit: '急所に当てられた', miss: 'こちらの技が外れた', para: 'まひで動けなかった', flinch: 'ひるまされた', frz: 'こおって動けなかった', status: '追加効果で状態異常にされた', drop: '追加効果で能力を下げられた' };
+async function winRate(s0, depth, N, onProgress, isCancelled) {
+  const R = { n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} };
+  const pickBy = (p, L, r) => { let x = r(), k = 0; for (; k < p.length - 1; k++) { x -= p[k]; if (x < 0) break; } return L[k]; };
+  // 高速化：読みの結果を全試合で使い回す。HPは5%刻みにまとめて「ほぼ同じ局面」は同じ判断にする（近似）
+  let memo = new Map(); const policy = new Map();
+  const bucketKey = st => JSON.stringify([st.sides.me.active, st.sides.opp.active, st.sides.me.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.sides.opp.team.map(m => [Math.ceil(m.hp / m.maxHP * 20), m.status, m.boosts, m.mega, m.sleep, m.exiting]), st.field, st.pending, st.megaUsed]);
+  for (let g = 0; g < N; g++) {
+    const r = mulberry32(1000 + g), lk = { me: new Set(), opp: new Set() };
+    let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
+    for (let step = 0; step < 150 && !s.over; step++) {
+      if (memo.size > 300000) memo = new Map();
+      const pk = bucketKey(s); let node = policy.get(pk);
+      if (!node) { node = solveNode(s, depth, memo); policy.set(pk, node); }
+      const acts = { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
+      RNG = { r, luck: lk }; try { s = solverStep(s, acts); } finally { RNG = null; }
+    }
+    R.n++; R[s.over || 'none']++; R.turns += s.turn;
+    if (s.over === 'opp') for (const t of lk.me) R.luckLost[t] = (R.luckLost[t] || 0) + 1;
+    if (g % 4 === 3 || g === N - 1) { onProgress?.(R); await new Promise(res => setTimeout(res, 0)); if (isCancelled?.()) break; }
+  }
+  return R;
+}
 // 補足説明は畳んでおき、見たい人だけ開く
 const noteHTML = (title, items) => `<details class="note"><summary>ⓘ ${esc(title)}</summary><ul>${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
 // 運が絡む要素の扱い（シミュも勝敗予測も同じ。サイコロは振らず、毎回同じ結果になる）
 const RANDOM_NOTES = [
-  '運が絡む要素はサイコロを振らず、毎回同じ結果になるように決め打ちしています',
+  '運が絡む要素はサイコロを振らず、毎回同じ結果になるように決め打ちしています（勝敗予測の「勝率」だけは、サイコロを振って200戦回して計算）',
   '命中：すべての技が必ず当たる（さいみんじゅつ等も）',
   'ひるみ：ねこだましだけ必ずひるむ。確率でひるむ技（いわなだれ等）はひるまない',
   'ねむり：必ず2ターン眠る（実際は1/3で1ターン、2/3で2ターン）',
@@ -981,7 +1007,7 @@ const RANDOM_NOTES = [
 ];
 function solveResultHTML(res) {
   const f = res.final;
-  const head = f.over ? { me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）';
+  const head = '運なしで進めた流れ：' + (f.over ? { me: 'こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[f.over] : '決着せず（150手で打ち切り）');
   const hpTxt = (s, side) => s.sides[side].team.map((m, i) => { const t = `${esc(jaSpecies(curSpecies(m)))} ${m.fainted ? '×' : Math.round(m.hp / m.maxHP * 100) + '%'}`; return i === s.sides[side].active && !m.fainted ? `<b>${t}</b>` : t; }).join('・');
   const rows = res.line.slice(1).map(x => {
     const alt = side => x.note[side].length > 1 ? `<div class="small muted">読み合い：${x.note[side].map(([a, p]) => `${esc(actJa(x.from, side, a))} ${Math.round(p * 100)}%`).join('／')}</div>` : '';
@@ -1005,6 +1031,37 @@ function solveResultHTML(res) {
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
 }
 // ボタンから呼ぶ：結果を el に表示
+// 勝率の表示（200戦を少しずつ回し、途中経過を出し続ける）
+const WR_GAMES = 200;
+function winRateHTML(R, running) {
+  const pct = k => R.n ? Math.round(R[k] / R.n * 100) : 0;
+  const p = R.n ? R.me / R.n : 0, err = R.n ? Math.round(1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0025) / R.n) * 100) : 0;
+  const lost = R.opp, causes = Object.entries(R.luckLost).sort((a, b) => b[1] - a[1]).filter(([, v]) => lost && v / lost >= 0.05);
+  return `<div class="wr-head"><span class="wr-label">勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : ''}）</span>
+      ${running ? `<button type="button" class="wr-stop">ここで止める</button>` : ''}</div>
+    <div class="wr-big">こちら <b>${pct('me')}%</b><span class="wr-err">誤差 ±${err}%くらい</span></div>
+    <div class="wr-bar"><span class="me" style="width:${pct('me')}%"></span><span class="draw" style="width:${pct('draw') + pct('none')}%"></span><span class="opp" style="width:${pct('opp')}%"></span></div>
+    <div class="wr-sub">こちらの勝ち ${R.me}・相手の勝ち ${R.opp}${R.draw ? `・引き分け ${R.draw}` : ''}${R.none ? `・決着せず ${R.none}` : ''}｜平均 ${R.n ? (R.turns / R.n).toFixed(1) : '-'}ターン</div>
+    ${causes.length ? `<div class="wr-causes"><div class="wr-label">負けた試合で起きていた不運</div>${causes.map(([k, v]) => `<div class="wr-cause"><span>${esc(LUCK_JA[k] || k)}</span><span class="wr-cbar"><span style="width:${Math.round(v / lost * 100)}%"></span></span><b>${Math.round(v / lost * 100)}%</b></div>`).join('')}</div>` : ''}
+    ${noteHTML('勝率の計算方法', [
+      '命中・急所・ダメージ乱数・まひ・ねむりのターン数・こおり・追加効果・同速をサイコロで決めて、決着まで自動対戦するのを繰り返す',
+      'お互いの手は「運なしで2ターン先まで読んだ最善手」。読み合いの場面は、その割合どおりにくじ引きで選ぶ',
+      '運を見越した選び方（外れにくい技を選ぶ等）まではしない',
+      '時間短縮のため、HPが5%以内しか違わない似た局面は同じ判断を使い回す（読みの深さ「じっくり」でも勝率は2ターン先の読み）',
+      '相手の型は「相手の想定」のとおり',
+      '誤差＝この試合数だと、本当の勝率がこの幅に入る見込み（95%）。試合数が増えるほど小さくなる',
+      '不運の%＝負けた試合のうち、その不運が1回以上起きていた試合の割合（5%未満は省略）'])}`;
+}
+async function runWinRate(box, s0) {
+  if (!box) return;
+  let stopped = false;
+  const draw = (R, running) => { box.innerHTML = winRateHTML(R, running); const b = box.querySelector('.wr-stop'); if (b) b.onclick = () => { stopped = true; }; };
+  draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {} }, true);
+  try {
+    const R = await winRate(s0, Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected);
+    if (box.isConnected) draw(R, false);
+  } catch (e) { console.error(e); box.innerHTML = `<div class="muted">勝率を計算できませんでした：${esc(e.message)}</div>`; }
+}
 async function runSolver(el, s0, before = null) {
   SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
   el.innerHTML = `<div class="muted">計算中…（お互いの全行動を${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
@@ -1012,8 +1069,9 @@ async function runSolver(el, s0, before = null) {
   let res;
   try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => { el.innerHTML = `<div class="muted">計算中… ${n}手目まで読みました（${esc(s.label)}）</div>`; }); }
   catch (e) { console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
-  el.innerHTML = solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
-  { const r = el.querySelector('.result'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
+  el.innerHTML = `<div class="winrate" id="wr-box"></div>` + solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
+  { const r = el.querySelector('#wr-box'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
+  runWinRate(el.querySelector('#wr-box'), s0);
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
     // before＝シミュ途中から読んだ場合、その局面までの履歴と選択を前に付ける
@@ -1061,10 +1119,21 @@ function pickRoll(rolls, atkSide) {
   const n = r.length; return Math.floor((r[Math.floor((n - 1) / 2)] + r[Math.ceil((n - 1) / 2)]) / 2);
 }
 const modeLabel = () => mode === 'worst' ? '不運モード（自分=最低乱数／相手=最高乱数）' : '中央値モード（両者とも乱数の中央値）';
-function damageInfo(s, atkSide, atk, def, moveName) {
+// 同じ条件のダメージ計算は使い回す（最善手読み・勝率計算の高速化）。画面の数値には影響しない
+const DMG_CACHE = new Map();
+function damageInfo(s, atkSide, atk, def, moveName, isCrit) {
+  const side = k => { const { team, ...rest } = s.sides[k]; return rest; };
+  const key = JSON.stringify([atkSide, atk, def, moveName, !!isCrit, s.field, side('me'), side('opp'), mode]);
+  if (DMG_CACHE.has(key)) return DMG_CACHE.get(key);
+  if (DMG_CACHE.size > 200000) DMG_CACHE.clear();
+  const r = damageInfoRaw(s, atkSide, atk, def, moveName, isCrit);
+  DMG_CACHE.set(key, r);
+  return r;
+}
+function damageInfoRaw(s, atkSide, atk, def, moveName, isCrit) {
   try {
     const a = calcMon(s, atkSide, atk), d = calcMon(s, other(atkSide), def);
-    const move = new C.Move(gen, moveName, { ability: a.ability, item: a.item, species: a.name });
+    const move = new C.Move(gen, moveName, { ability: a.ability, item: a.item, species: a.name, ...(isCrit ? { isCrit: true } : {}) });
     if (move.category === 'Status') return { move, status: true, rolls: [0], value: 0, min: 0, max: 0 };
     const res = C.calculate(gen, a, d, move, makeField(s, atkSide));
     let rolls = flatRolls(res.damage);
@@ -1179,6 +1248,7 @@ function canInflict(mon, st, moveId) {
   if (mon.status || mon.fainted) return false;
   const t = curTypes(mon);
   if (st === 'brn' && t.includes('Fire')) return false;
+  if (st === 'frz' && (t.includes('Ice') || curAbility(mon) === 'Magma Armor')) return false;
   if (st === 'par' && (t.includes('Electric') || (moveId === 'thunderwave' && t.includes('Ground')))) return false;
   if ((st === 'psn' || st === 'tox') && (t.includes('Poison') || t.includes('Steel'))) return false;
   if (st === 'slp' && ['spore', 'sleeppowder', 'stunspore', 'poisonpowder'].includes(moveId) && t.includes('Grass')) return false;
@@ -1189,9 +1259,57 @@ function canInflict(mon, st, moveId) {
   if (curAbility(mon) === 'Purifying Salt' || curAbility(mon) === 'Comatose') return false;
   return true;
 }
+// ================================================================ 運あり（勝率計算のときだけ。RNG が null なら今までどおり決め打ち）
+let RNG = null; // { r: 0〜1の乱数, luck: { me: Set, opp: Set } 起きた不運の記録 }
+const rnd = () => RNG.r();
+const luck = (side, tag) => { if (RNG) RNG.luck[side].add(tag); };
+const chanceOf = id => (AUTO.chance || {})[id] || {};
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// 命中判定（ノーガード・ふくがん・はりきり・こうかくレンズ・雨のかみなり等・どく持ちのどくどく）
+function accuracyHits(s, side, atk, def, id, mv) {
+  let acc = chanceOf(id).acc;
+  if (acc === true || acc == null) return true;
+  if ([curAbility(atk), curAbility(def)].includes('No Guard')) return true;
+  const w = s.field.weather;
+  if (['thunder', 'hurricane'].includes(id) && w === 'Rain') return true;
+  if (id === 'blizzard' && w === 'Snow') return true;
+  if (id === 'toxic' && curTypes(atk).includes('Poison')) return true;
+  if (['thunder', 'hurricane'].includes(id) && w === 'Sun') acc = 50;
+  if (curAbility(atk) === 'Compound Eyes') acc *= 1.3;
+  if (curAbility(atk) === 'Hustle' && mv.category === 'Physical') acc *= 0.8;
+  if (curItem(atk) === 'Wide Lens') acc *= 1.1;
+  const stg = Math.max(-6, Math.min(6, (atk.boosts.accuracy || 0) - (def.boosts.evasion || 0)));
+  acc *= stg >= 0 ? (3 + stg) / 3 : 3 / (3 - stg);
+  return rnd() * 100 < acc;
+}
+function critRate(atk, id) {
+  let st = chanceOf(id).crit || 1;
+  if (st >= 9) return 1;
+  if (curAbility(atk) === 'Super Luck') st++;
+  if (['Scope Lens', 'Razor Claw'].includes(curItem(atk))) st++;
+  return [0, 1 / 24, 1 / 8, 1 / 2, 1][Math.min(st, 4)];
+}
+// 追加効果（確率100%のものは既存の処理で入っているので、100%未満だけサイコロを振る）
+function applySecondaries(s, side, atk, def, id, flags) {
+  const secs = chanceOf(id).sec; if (!secs || curAbility(atk) === 'Sheer Force') return;
+  const foe = other(side), blocked = ['Shield Dust'].includes(curAbility(def)) || curItem(def) === 'Covert Cloak';
+  for (const x of secs) {
+    if (x.c >= 100) continue;
+    const c = curAbility(atk) === 'Serene Grace' ? x.c * 2 : x.c;
+    if (rnd() * 100 >= c) continue;
+    if (x.sb && !atk.fainted) applyBoosts(s, side, atk, x.sb);
+    if (blocked || def.fainted) continue;
+    const st = x.st || (x.rs && x.rs[Math.floor(rnd() * x.rs.length)]);
+    if (st && canInflict(def, st, id) && !(st === 'frz' && s.field.weather === 'Sun')) { setStatus(s, foe, def, st); luck(foe, 'status'); }
+    if (x.fl && curAbility(def) !== 'Inner Focus') { flags.flinch[foe] = true; flags.flinchLuck = { ...(flags.flinchLuck || {}), [foe]: true }; }
+    if (x.b) { applyBoosts(s, foe, def, x.b, 'foe'); luck(foe, 'drop'); }
+  }
+}
 function setStatus(s, side, mon, st) {
-  mon.status = st; if (st === 'tox') mon.toxN = 1; if (st === 'slp') mon.sleep = 2;
-  const J = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: 'ねむり（2ターン動けない想定）' };
+  mon.status = st; if (st === 'tox') mon.toxN = 1;
+  if (st === 'slp') mon.sleep = RNG ? (rnd() < 1 / 3 ? 1 : 2) : 2; // チャンピオンズ：1/3で1ターン、2/3で2ターン
+  if (st === 'frz') mon.frzT = 3;                                   // チャンピオンズ：毎ターン1/4で解凍、最長2ターン
+  const J = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: RNG ? 'ねむり' : 'ねむり（2ターン動けない想定）', frz: 'こおり' };
   s.log.push(`  ${monName(s, side, mon)}は${J[st]}状態になった`);
 }
 
@@ -1252,7 +1370,13 @@ function runMove(s, side, moveName, flags) {
     if (atk.sleep > 0) { atk.sleep--; s.log.push(`${monName(s, side, atk)}はぐうぐう眠っている`); return; }
     atk.status = ''; s.log.push(`${monName(s, side, atk)}は目を覚ました`);
   }
-  if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); return; }
+  if (atk.status === 'frz') {
+    const defrost = gen.moves.get(id)?.flags?.defrost;
+    if (defrost || --atk.frzT <= 0 || (RNG && rnd() < 0.25)) { atk.status = ''; s.log.push(`${monName(s, side, atk)}のこおりがとけた`); }
+    else { s.log.push(`${monName(s, side, atk)}はこおって動けない`); luck(side, 'frz'); return; }
+  }
+  if (flags.flinch[side]) { s.log.push(`${monName(s, side, atk)}はひるんで動けない`); if (flags.flinchLuck?.[side]) luck(side, 'flinch'); return; }
+  if (RNG && atk.status === 'par' && rnd() < 1 / 8) { s.log.push(`${monName(s, side, atk)}はからだがしびれて動けない`); luck(side, 'para'); return; }
   if (atk.encore > 0 && atk.lastMove && toID(atk.lastMove) !== id) { s.log.push(`  （アンコール中：${jaMove(atk.lastMove)}しか出せない）`); moveName = atk.lastMove; }
   s.log.push(`${monName(s, side, atk)}の${jaMove(moveName)}！`);
   const mv = new C.Move(gen, moveName);
@@ -1260,6 +1384,7 @@ function runMove(s, side, moveName, flags) {
   if (mv.category === 'Status' && atk.taunt > 0) { s.log.push('  ちょうはつされていて変化技が出せない'); return; }
 
   if (PROTECT.has(id)) { flags.protect[side] = true; s.log.push('  まもりの体勢に入った'); return; }
+  if (RNG && def && !def.fainted && !flags.protect[foe] && !accuracyHits(s, side, atk, def, id, mv)) { s.log.push('  しかし外れた！'); luck(side, 'miss'); return; }
   if (mv.category === 'Status') return statusMove(s, side, atk, def, id, mv, flags);
   if (def.fainted) { s.log.push('  しかし相手がいない'); return; }
   if (flags.protect[foe]) { s.log.push(`  ${monName(s, foe, def)}はまもった`); return; }
@@ -1269,6 +1394,11 @@ function runMove(s, side, moveName, flags) {
   const info = damageInfo(s, side, atk, def, moveName);
   if (!info) { s.log.push('  （計算できない技）'); return; }
   let dmg = info.value;
+  if (RNG && dmg > 0) {
+    let r = info;
+    if (rnd() < critRate(atk, id) && !['Battle Armor', 'Shell Armor'].includes(curAbility(def))) { const ci = damageInfo(s, side, atk, def, moveName, true); if (ci) { r = ci; s.log.push('  急所に当たった！'); luck(foe, 'crit'); } }
+    dmg = r.rolls[Math.floor(rnd() * r.rolls.length)];
+  }
   if (dmg <= 0) { s.log.push('  効果がないようだ…'); return; }
   if (def.sub > 0 && !mv.flags?.sound && curAbility(atk) !== 'Infiltrator') {
     const d = Math.min(dmg, def.sub); def.sub -= d;
@@ -1293,6 +1423,8 @@ function runMove(s, side, moveName, flags) {
   if (!def.fainted && !def.itemGone && def.set.item === 'Sitrus Berry' && def.hp <= def.maxHP / 2) { def.itemGone = true; heal(s, foe, def, Math.floor(def.maxHP / 4), 'オボンのみ'); }
   exitCheck(s, foe, def, def.hp + dmg);
   if (id === 'fakeout' && !def.fainted && !['Inner Focus'].includes(curAbility(def))) flags.flinch[foe] = true;
+  if (def.status === 'frz' && !def.fainted && (mv.type === 'Fire' || id === 'scald')) { def.status = ''; s.log.push(`  ${monName(s, foe, def)}のこおりがとけた`); }
+  if (RNG) applySecondaries(s, side, atk, def, id, flags);
   // 吸収・反動・いのちのたま・接触ダメージ
   if (mv.drain) heal(s, side, atk, Math.max(1, Math.floor(dmg * mv.drain[0] / mv.drain[1])), '吸収');
   if (id === 'struggle') hurt(s, side, atk, Math.max(1, Math.floor(atk.maxHP / 4)), 'わるあがきの反動');
@@ -1442,7 +1574,7 @@ function order(s, acts) {
   movers.sort((a, b) => {
     if (info[a].pr !== info[b].pr) return info[b].pr - info[a].pr;
     if (info[a].spe !== info[b].spe) return s.field.trickRoom ? info[a].spe - info[b].spe : info[b].spe - info[a].spe;
-    return 0; // 同速はこちら先攻として扱う（実際は50%）
+    return RNG ? (rnd() < 0.5 ? -1 : 1) : 0; // 同速：決め打ちではこちら先攻（勝率計算では50%）
   });
   return { movers, info };
 }
@@ -1473,7 +1605,7 @@ function resolve1(prev, acts) {
   // メガシンカ（素早さは進化後で判定）
   for (const side of ['me', 'opp']) if (acts[side].type === 'move' && acts[side].mega && canMega(s, side)) doMega(s, side);
   const { movers, info } = order(s, acts);
-  if (movers.length === 2 && info.me.pr === info.opp.pr && info.me.spe === info.opp.spe) s.log.push('（同速：こちら先攻として計算。実際は50%）');
+  if (!RNG && movers.length === 2 && info.me.pr === info.opp.pr && info.me.spe === info.opp.spe) s.log.push('（同速：こちら先攻として計算。実際は50%）');
   movers.forEach((side, i) => {
     const foeAct = acts[other(side)];
     flags.foeAttacking = i === 0 && foeAct.type === 'move' && new C.Move(gen, foeAct.move).category !== 'Status';
@@ -1773,7 +1905,7 @@ function sideHTML(s, side) {
   const sd = s.sides[side], mon = active(s, side);
   const st = (() => { try { return calcMon(s, side, mon).stats; } catch { return null; } })();
   const boosts = Object.entries(mon.boosts).filter(([, v]) => v).map(([k, v]) => `${STAT_JA[k]}${v > 0 ? '+' : ''}${v}`).join(' ');
-  const STJ = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: 'ねむり' };
+  const STJ = { brn: 'やけど', par: 'まひ', tox: 'もうどく', psn: 'どく', slp: 'ねむり', frz: 'こおり' };
   return `<div class="side ${side}">
     <div class="small muted">${side === 'me' ? 'こちら' : '相手（想定）'}</div>
     <div class="active">${spriteHTML(curSpecies(mon), 'big')}
@@ -1890,4 +2022,4 @@ function actionsHTML(s0, plan) {
 init().catch(e => { document.getElementById('app').innerHTML = `<div class="warnbox">読み込みに失敗しました：${esc(e.message)}<br>起動用のファイル（起動.command）から開いてください。</div>`; console.error(e); });
 
 // テスト用に内部関数を公開
-window.PCS = { solveGame, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
+window.PCS = { withRng: (r, fn) => { RNG = { r, luck: { me: new Set(), opp: new Set() } }; try { return [fn(), RNG.luck]; } finally { RNG = null; } }, solveGame, winRate, solveNode, initialState, getTeam, getSetup,  gen, C, calcOne, getCalc, applyPreset, displayMoves, resolve1, newState, onEntry, moveOptions, switchOptions, defaultPlan, actsFromPlan, usageSet, oppDefaultSet, active, damageInfo, speedOf, previewState, canMega, megaForm, jaSpecies, jaMove, jaItem, speciesOptions, moveOptionsFor, itemOptionsFor, setMode: m => { mode = m; }, getUsage: () => USAGE, clone };
