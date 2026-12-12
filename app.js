@@ -857,7 +857,7 @@ function calcOne(c, moveName) {
     const field = new C.Field({ gameType: 'Singles', weather: f.weather || undefined, terrain: f.terrain || undefined, defenderSide: { isReflect: f.reflect, isLightScreen: f.light, isAuroraVeil: f.veil } });
     const res = C.calculate(gen, a, d, move, field);
     const rolls = flatRolls(res.damage).sort((x, y) => x - y);
-    return { move, rolls, min: rolls[0], max: rolls[rolls.length - 1], maxHP: d.maxHP(), curHP: d.curHP(), sash: c.def.item === 'Focus Sash' && (c.def.hpPct ?? 100) >= 100, desc: (() => { try { return res.desc(); } catch { return ''; } })() };
+    return { move: res.move || move, rolls, min: rolls[0], max: rolls[rolls.length - 1], maxHP: d.maxHP(), curHP: d.curHP(), sash: c.def.item === 'Focus Sash' && (c.def.hpPct ?? 100) >= 100, desc: (() => { try { return res.desc(); } catch { return ''; } })() };
   } catch (e) { return null; }
 }
 function calcMoveList(c) {
@@ -1720,7 +1720,7 @@ function damageInfoRaw(s, atkSide, atk, def, moveName, isCrit) {
     // ばけのかわ：1発目だけ最大HPの1/8に置き換え（連続技なら2発目以降はそのまま当たる）
     if (def.disguise && rolls[rolls.length - 1] > 0 && !moveIgnoresAbility(atk)) { const first = hits > 1 ? res.damage[0] : rolls; rolls = rolls.map((r, i) => Math.floor(def.maxHP / 8) + (hits > 1 ? r - first[i] : 0)); note = 'ばけのかわ'; }
     const sorted = [...rolls].sort((x, y) => x - y);
-    return { move, rolls, value: pickRoll(rolls, atkSide), min: sorted[0], max: sorted[sorted.length - 1], note, hits };
+    return { move: res.move || move, rolls, value: pickRoll(rolls, atkSide), min: sorted[0], max: sorted[sorted.length - 1], note, hits };
   } catch (e) { return null; }
 }
 const moveIgnoresAbility = mon => ['Mold Breaker', 'Teravolt', 'Turboblaze'].includes(curAbility(mon));
@@ -2663,13 +2663,15 @@ function renderBattle() {
     const next = resolve1(s, actsFromPlan(s, plan));
     // 先のターンがあり、同じ結果になるなら（読み込んだ流れの見返しなど）そのまま1手進むだけ
     const ahead = B.history[B.cur + 1];
-    if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; save('battle', B); renderBattle(); return; }
+    if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; save('battle', B); renderBattle(); toTop(); return; }
     if (ahead && !await ask(`${ahead.label}以降のターンを置き換えます。よろしいですか？`)) { goBtn.disabled = false; return; }
     B.history = B.history.slice(0, B.cur + 1); B.history.push(next); B.cur++;
     for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
-    save('battle', B); renderBattle();
+    save('battle', B); renderBattle(); toTop();
   };
 }
+// 確定したら画面の一番上（HPと場の状態・結果）に戻す
+const toTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 // ---- 画面内の確認ダイアログ（アプリ内ブラウザでも動くよう confirm() の代わり）
 function ask(msg) {
   return new Promise(res => {
