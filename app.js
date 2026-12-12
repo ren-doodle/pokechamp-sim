@@ -1084,12 +1084,12 @@ function renderSetup() {
   });
   app.querySelectorAll('.chip[data-mn]').forEach(c => c.onclick = () => {
     const n = c.dataset.mn; const k = setup.myPick.findIndex(p => typeof p === 'object' && toID(p.species) === toID(n));
-    if (k >= 0) setup.myPick.splice(k, 1); else if (setup.myPick.length < RULE.pickSize) { const st = oppDefaultSet(n); delete st.useMega; setup.myPick.push(st); }
+    if (k >= 0) setup.myPick.splice(k, 1); else if (setup.myPick.length < RULE.pickSize) { const st = oppDefaultSet(n); delete st.useMega; setup.myPick.push(st); delete app.dataset.qm; } // 追加したら検索欄は空に戻す
     save('setup', setup); renderSetup();
   });
   app.querySelectorAll('.chip[data-n]').forEach(c => c.onclick = () => {
     const n = c.dataset.n; const k = setup.opp.findIndex(o => toID(o.species) === toID(n));
-    if (k >= 0) setup.opp.splice(k, 1); else if (setup.opp.length < RULE.pickSize) setup.opp.push(oppDefaultSet(n));
+    if (k >= 0) setup.opp.splice(k, 1); else if (setup.opp.length < RULE.pickSize) { setup.opp.push(oppDefaultSet(n)); delete app.dataset.q; }
     else { c.animate?.([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], 200); const hint = app.querySelector('#s-full'); if (hint) hint.textContent = `相手は${RULE.pickSize}体まで。入れ替えるときは、選んだポケモンを押して外してから選んでください`; return; }
     save('setup', setup); renderSetup();
   });
