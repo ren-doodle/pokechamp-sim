@@ -1259,7 +1259,7 @@ function exitCheck(s, side, mon, before) {
   if (before <= mon.maxHP / 2 || mon.hp > mon.maxHP / 2) return;
   const sd = s.sides[side]; if (!sd.team.some((m, i) => !m.fainted && i !== sd.active)) return;
   mon.exiting = true; (s.exitNeed || (s.exitNeed = {}))[side] = true;
-  s.log.push(`  ${monName(s, side, mon)}の${jaAbility(curAbility(mon))}！ 手持ちに戻ろうとしている`);
+  s.log.push(`  ${monName(s, side, mon)}の${jaAbility(curAbility(mon))}！ 手持ちに戻る`);
 }
 function checkFaint(s, side, mon) {
   if (mon.hp <= 0 && !mon.fainted) { mon.fainted = true; mon.hp = 0; s.log.push(`  ▼ ${monName(s, side, mon)}はたおれた！`); }
@@ -1604,6 +1604,21 @@ function pivotDefault(s, side, bench) {
   const T = s.sides[side].team;
   return bench.reduce((a, b) => (T[b].hp / T[b].maxHP > T[a].hp / T[a].maxHP ? b : a), bench[0]);
 }
+// ききかいひ・にげごし：技の途中で発動したら、その技が終わった直後にその場で交代（交代先は事前に指定、なければ残りHP割合が一番高い控え）
+// ターン終了時のダメージで発動した場合は、ターン後に交代先を選ぶ（ひんしの交代と同じ）
+function processExits(s, acts, flags) {
+  for (let n = 0; n < 4 && s.exitNeed; n++) {
+    const ex = s.exitNeed; delete s.exitNeed;
+    for (const side of Object.keys(ex)) {
+      const sd = s.sides[side], cur = active(s, side);
+      if (!cur || cur.fainted || !cur.exiting) continue;
+      const bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
+      if (!bench.length) { delete cur.exiting; continue; }
+      const want = acts[side]?.exitTo, to = bench.includes(want) ? want : pivotDefault(s, side, bench);
+      doSwitch(s, side, to); flags.exited = { ...(flags.exited || {}), [side]: true };
+    }
+  }
+}
 const isPivotMove = n => PIVOT.has(toID(n || '')) || toID(n || '') === 'batonpass';
 function resolve1(prev, acts) {
   const s = clone(prev); s.log = [];
@@ -1633,6 +1648,7 @@ function resolve1(prev, acts) {
   const { movers, info } = order(s, acts);
   if (!RNG && movers.length === 2 && info.me.pr === info.opp.pr && info.me.spe === info.opp.spe) s.log.push('（同速：こちら先攻として計算。実際は50%）');
   movers.forEach((side, i) => {
+    if (flags.exited?.[side]) return; // ききかいひで交代済み：出てきたポケモンはこのターン行動しない
     const foeAct = acts[other(side)];
     flags.foeAttacking = i === 0 && foeAct.type === 'move' && new C.Move(gen, foeAct.move).category !== 'Status';
     runMove(s, side, acts[side].move, flags);
@@ -1646,9 +1662,10 @@ function resolve1(prev, acts) {
         doSwitch(s, side, to); flags.pivoted = { ...(flags.pivoted || {}), [side]: true };
       }
     }
+    processExits(s, acts, flags);
   });
   endOfTurn(s);
-  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side];
+  for (const side of ['me', 'opp']) s.sides[side].stayed = acts[side].type === 'move' && !flags.pivoted?.[side] && !flags.exited?.[side];
   // （交代技はその場で処理済み。ここに残るのは控えがいない等で交代しなかったもの）
   const piv = [];
   if (piv.length) { s.pivotNeed = {}; for (const x of piv) { s.pivotNeed[x] = true; s.log.push(`（${sideJa(x)}は交代技：次の手順で交代先を選択。※本来は技の直後に交代）`); } }
@@ -1820,6 +1837,7 @@ function renderBattle() {
     plan[side] = { ...plan[side], type: kind, [kind === 'move' ? 'move' : 'to']: kind === 'move' ? val : +val };
     save('battle', B); renderBattle();
   });
+  app.querySelectorAll('[data-exit]').forEach(sel => sel.onchange = () => { plan[sel.dataset.exit].exitTo = +sel.value; save('battle', B); renderBattle(); });
   app.querySelectorAll('[data-pivot]').forEach(sel => sel.onchange = () => { plan[sel.dataset.pivot].pivotTo = +sel.value; save('battle', B); renderBattle(); });
   app.querySelectorAll('[data-mega]').forEach(cb => cb.onchange = () => { plan[cb.dataset.mega].mega = cb.checked; save('battle', B); renderBattle(); });
   const ed = app.querySelector('#ed');
@@ -2032,6 +2050,14 @@ function actionsHTML(s0, plan) {
           <td>${dmgCell}</td><td class="num ${ko.startsWith('確定1') || ko.startsWith('乱数1') ? 'ko' : ''}">${ko}</td><td class="small muted">${esc(o.why)}</td></tr>`;
       });
       h += '</table>';
+      if (p.type === 'move' && EXIT_ABILITIES.has(curAbility(mon))) {
+        const sd = s.sides[side], bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
+        if (bench.length) {
+          const cur = bench.includes(p.exitTo) ? p.exitTo : pivotDefault(s, side, bench);
+          h += `<div class="pivotsel"><b>${esc(jaAbility(curAbility(mon)))}で戻るときの交代先</b><select data-exit="${side}">${bench.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(jaSpecies(curSpecies(sd.team[k])))}（HP${Math.round(sd.team[k].hp / sd.team[k].maxHP * 100)}%）</option>`).join('')}</select>
+            <span class="small muted">相手の技でHPが半分以下になったら、その場でこのポケモンに交代します（出てきたポケモンはこのターン行動しません）</span></div>`;
+        }
+      }
       if (p.type === 'move' && isPivotMove(p.move)) {
         const sd = s.sides[side], bench = sd.team.map((m, k) => (!m.fainted && k !== sd.active) ? k : -1).filter(k => k >= 0);
         if (bench.length) {

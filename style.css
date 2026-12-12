@@ -91,7 +91,8 @@ h3{font-size:15px;margin:4px 0 8px}
 .hpbar>i.mid{background:var(--warn)}
 .hpbar>i.low{background:var(--opp)}
 .bench{display:flex;gap:8px;margin-top:8px}
-.bench .b{display:flex;flex-direction:column;align-items:center;font-size:11px;width:70px;opacity:.9}
+.bench{flex-wrap:wrap}
+.bench .b{display:flex;flex-direction:column;align-items:center;font-size:11px;min-width:70px;padding:2px 4px;white-space:nowrap;opacity:.9}
 .bench .b.ko{opacity:.3}
 .vs{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;text-align:center}
 .vs .speed{font-size:12px}
