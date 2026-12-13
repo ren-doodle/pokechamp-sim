@@ -1575,10 +1575,13 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
   const ppK = st => ['me', 'opp'].map(x => Object.entries(st.ppUsed?.[x] || {}).map(([i, u]) => [i, Object.entries(u).filter(([m, n]) => movePP(m) - n <= 2).map(([m, n]) => [m, movePP(m) - n])]));
   const bucketKey = st => JSON.stringify([sideK(st.sides.me), sideK(st.sides.opp), st.field, st.pending, st.megaUsed, ppK(st), st.oppFail, st.stall]);
   const legal = (st, side, a) => { const L = solverActions(st, side).map(x => JSON.stringify(x)); return L.includes(JSON.stringify(a)); };
-  for (let g = 0; g < N; g++) {
+  // 画面が固まらないよう、計算を細かく区切って画面に操作を返す（止めるボタン・開閉がすぐ効くように）
+  let lastYield = performance.now(), lastDraw = 0, cut = false;
+  for (let g = 0; g < N && !cut; g++) {
     const r = mulberry32(1000 + g), lk = { me: new Set(), opp: new Set() }, cnt = { me: {}, opp: {} }, ex = { me: {}, opp: {} };
     let s = clone(s0); s.ppUsed = s.ppUsed || { me: {}, opp: {} };
     for (let step = 0; step < 150 && !s.over; step++) {
+      if (performance.now() - lastYield > 40) { await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); if (isCancelled?.()) { cut = true; break; } }
       if (memo.size > 300000) memo = new Map();
       // 決め打ちモード：相手の手は前のターンの失敗にも左右されるので、相手の手ごとに分けて使い回す
       const og = mode === 'greedy' ? oppGreedyAct(s) : null;
@@ -1587,13 +1590,15 @@ async function winRate(s0, depth, N, onProgress, isCancelled, mode = 'eq') {
       const acts = mode === 'greedy' ? { me: node.best, opp: og } : { me: pickBy(node.a, node.A, r), opp: pickBy(node.b, node.B, r) };
       RNG = { r, luck: lk, cnt, exp: ex }; try { s = solverStep(s, acts); } finally { RNG = null; }
     }
+    if (cut) break; // 途中で止めた試合は数えない
     R.n++; R[s.over || 'none']++; R.turns += s.turn;
     if (s.over === 'opp') for (const t of lk.me) R.luckLost[t] = (R.luckLost[t] || 0) + 1;
     // こちらに不利な運の回数と、普通に起きる回数（期待値）を全試合で合計（勝ち負け別）
     const bucket = s.over === 'opp' ? 'lost' : 'all';
     for (const b of bucket === 'lost' ? ['all', 'lost'] : ['all']) { const T = R.luck[b] || (R.luck[b] = { n: 0, cnt: {}, exp: {} }); T.n++;
       for (const k in cnt.me) T.cnt[k] = (T.cnt[k] || 0) + cnt.me[k]; for (const k in ex.me) T.exp[k] = (T.exp[k] || 0) + ex.me[k]; }
-    if (g % 4 === 3 || g === N - 1) { onProgress?.(R); await new Promise(res => setTimeout(res, 0)); if (isCancelled?.()) break; }
+    if (performance.now() - lastDraw > 250 || g === N - 1) { lastDraw = performance.now(); onProgress?.(R); await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); }
+    if (isCancelled?.()) break;
   }
   return R;
 }
@@ -1657,7 +1662,7 @@ function winRateHTML(R, running, mode = 'eq', title = '') {
   const p = R.n ? R.me / R.n : 0, err = R.n ? Math.round(1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0025) / R.n) * 100) : 0;
   const lost = R.opp, causes = Object.entries(R.luckLost).sort((a, b) => b[1] - a[1]).filter(([, v]) => lost && v / lost >= 0.05);
   return `<div class="wr-head"><span class="wr-label">${title ? esc(title) + '：' : ''}勝率（運ありで${R.n}戦${running ? ` / ${WR_GAMES}戦中` : R.stopped ? `・途中で停止（${R.n}/${WR_GAMES}戦）` : ''}）</span>
-      ${running ? `<button type="button" class="wr-stop">ここで止める</button>` : ''}</div>
+</div>
     <div class="wr-big">こちら <b>${pct('me')}%</b><span class="wr-err">誤差 ±${err}%くらい</span></div>
     <div class="wr-bar"><span class="me" style="width:${pct('me')}%"></span><span class="draw" style="width:${pct('draw') + pct('none')}%"></span><span class="opp" style="width:${pct('opp')}%"></span></div>
     <div class="wr-sub">こちらの勝ち ${R.me}・相手の勝ち ${R.opp}${R.draw ? `・引き分け ${R.draw}` : ''}${R.none ? `・決着せず ${R.none}` : ''}｜平均 ${R.n ? (R.turns / R.n).toFixed(1) : '-'}ターン</div>
@@ -1689,35 +1694,47 @@ function luckTableHTML(R) {
     <table class="moves luck"><tr><th></th><th class="num">全試合（${A.n}）</th><th class="num">負けた試合（${L?.n || 0}）</th></tr>
     ${keys.map(k => `<tr><td>${esc(LUCK_SHORT[k])}</td>${cell(A, k)}${cell(L, k)}</tr>`).join('')}</table></div>`;
 }
-async function runWinRate(box, s0, mode = 'eq', title = '') {
-  if (!box) return;
-  let stopped = false;
-  const draw = (R, running) => { box.innerHTML = winRateHTML(R, running, mode, title); const b = box.querySelector('.wr-stop'); if (b) b.onclick = () => { stopped = true; }; };
+async function runWinRate(box, s0, mode = 'eq', title = '', isCancelled = () => false, onTick = null) {
+  if (!box) return { stopped: true };
+  const stopped = () => isCancelled() || !box.isConnected;
+  const draw = (R, running) => { box.innerHTML = winRateHTML(R, running, mode, title); };
   draw({ n: 0, me: 0, opp: 0, draw: 0, none: 0, turns: 0, luckLost: {}, luck: {} }, true);
   try {
-    const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); }, () => stopped || !box.isConnected, mode);
-    if (box.isConnected) draw({ ...R, stopped: stopped && R.n < WR_GAMES }, false);
+    const R = await winRate(s0, mode === 'greedy' ? SOLVE_DEPTH : Math.min(SOLVE_DEPTH, 2), WR_GAMES, R => { if (box.isConnected) draw(R, true); onTick?.(R); }, stopped, mode);
+    if (box.isConnected) draw({ ...R, stopped: stopped() && R.n < WR_GAMES }, false);
   } catch (e) { console.error(e); box.innerHTML = `<div class="muted">勝率を計算できませんでした：${esc(e.message)}</div>`; }
-  return { stopped };
+  return { stopped: stopped() };
 }
 async function runSolver(el, s0, before = null) {
   SOLVE_DEPTH = +(document.querySelector('.solve-depth')?.value || SOLVE_DEPTH);
   OPP_MODE = document.querySelector('.opp-mode')?.value || OPP_MODE;
   const mode = OPP_MODE; GREEDY_CACHE = new Map();
-  el.innerHTML = `<div class="muted">計算中…（${mode === 'greedy' ? '相手は一番打ちそうな技で決め打ち、こちらの全行動を' : 'お互いの全行動を'}${SOLVE_DEPTH}ターン先まで総当たり中）</div>`;
   const t0 = performance.now();
-  let res;
-  let cancel = false;
-  const prog = (n, s) => { el.innerHTML = `<div class="solve-busy"><span>⏳ 計算中…（${esc(s.label)}まで）</span><button type="button" class="small solve-stop">止める</button></div>`; el.querySelector('.solve-stop').onclick = () => { cancel = true; }; };
-  prog(0, s0);
-  try { res = await solveGame(s0, SOLVE_DEPTH, prog, mode, () => cancel || !el.isConnected); }
-  catch (e) { if (e.message === 'CANCELLED') { if (el.isConnected) el.innerHTML = '<div class="muted">計算を止めました</div>'; return; } console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
+  let res, cancel = false;
+  // 止めるボタンは1つだけ。最善の流れ→勝率（→参考の勝率）まで全部まとめて止める。押したらすぐ表示が変わる
+  el.innerHTML = `<div class="solve-busy" id="solve-ctl"><span class="sb-txt"></span><button type="button" class="small solve-stop">■ 予測を止める</button></div><div class="solve-body"></div>`;
+  const ctl = el.querySelector('#solve-ctl'), body = el.querySelector('.solve-body'), stopBtn = ctl.querySelector('.solve-stop');
+  const txt = t => { ctl.querySelector('.sb-txt').textContent = t; };
+  const isCancelled = () => cancel || !el.isConnected;
+  stopBtn.onclick = () => { cancel = true; stopBtn.disabled = true; stopBtn.textContent = '止めています…'; ctl.classList.add('stopping'); };
+  const finish = msg => { ctl.classList.remove('stopping'); ctl.classList.add('done'); txt(msg); stopBtn.remove(); };
+  txt(`⏳ 最善の流れを計算中…（${SOLVE_DEPTH}ターン先まで総当たり）`);
+  try { res = await solveGame(s0, SOLVE_DEPTH, (n, s) => txt(`⏳ 最善の流れを計算中…（${s.label}まで）`), mode, isCancelled); }
+  catch (e) { if (e.message === 'CANCELLED') { if (el.isConnected) finish('■ 止めました（最善の流れは途中なので表示しません）'); return; } console.error(e); el.innerHTML = `<div class="muted">計算できませんでした：${esc(e.message)}</div>`; return; }
   if (!el.isConnected) return;
-  el.innerHTML = (mode === 'greedy' ? `<div class="mode-banner">相手が毎ターン「一番打ちそうな技」を出してくる想定での、こちらの勝ち筋</div>` : '')
-    + `<div class="winrate" id="wr-box"></div>` + (mode === 'greedy' ? `<div class="winrate" id="wr-box2"></div>` : '') + solveResultHTML(res) + `<div class="small muted">計算時間 ${((performance.now() - t0) / 1000).toFixed(1)}秒</div>`;
-  { const r = el.querySelector('#wr-box'); if (r) { const y = r.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); } }
-  if (mode === 'greedy') runWinRate(el.querySelector('#wr-box'), s0, 'greedy', '相手が決め打ちの場合').then(r => { if (el.isConnected && !r?.stopped) runWinRate(el.querySelector('#wr-box2'), s0, 'eq', '参考：相手が読み合いで最善を返す場合'); else { const b2 = el.querySelector('#wr-box2'); if (b2) b2.remove(); } });
-  else runWinRate(el.querySelector('#wr-box'), s0);
+  body.innerHTML = (mode === 'greedy' ? `<div class="mode-banner">相手が毎ターン「一番打ちそうな技」を出してくる想定での、こちらの勝ち筋</div>` : '')
+    + `<div class="winrate" id="wr-box"></div>` + (mode === 'greedy' ? `<div class="winrate" id="wr-box2"></div>` : '') + solveResultHTML(res) + `<div class="small muted sv-time"></div>`;
+  { const y = ctl.getBoundingClientRect().top + window.scrollY - (document.getElementById('topbar')?.offsetHeight || 0) - 8; window.scrollTo(0, y); }
+  bindSolveLoad();
+  const tick = label => R => txt(`⏳ ${label}を計算中…（${R.n}/${WR_GAMES}戦）`);
+  txt('⏳ 勝率を計算中…');
+  await runWinRate(el.querySelector('#wr-box'), s0, mode === 'greedy' ? 'greedy' : 'eq', mode === 'greedy' ? '相手が決め打ちの場合' : '', isCancelled, tick('勝率'));
+  const b2 = el.querySelector('#wr-box2');
+  if (b2) { if (isCancelled()) b2.remove(); else await runWinRate(b2, s0, 'eq', '参考：相手が読み合いで最善を返す場合', isCancelled, tick('参考の勝率')); }
+  if (!el.isConnected) return;
+  const sec = ((performance.now() - t0) / 1000).toFixed(1);
+  finish(cancel ? `■ 止めました（止めた時点までの結果を表示・${sec}秒）` : `✓ 計算が終わりました（${sec}秒）`);
+  function bindSolveLoad() {
   el.querySelector('#solve-load').onclick = async () => {
     if (getBattle() && !await ask('進行中のシミュレーションを、この最善手の流れで上書きしますか？')) return;
     // before＝シミュ途中から読んだ場合、その局面までの履歴と選択を前に付ける
@@ -1727,6 +1744,7 @@ async function runSolver(el, s0, before = null) {
     save('battle', { history: [...hist, ...res.line.map(x => x.state)], cur: hist.length, plan });
     go('battle');
   };
+  }
 }
 const active = (s, side) => s.sides[side].team[s.sides[side].active];
 const monName = (s, side, mon) => `${sideJa(side)}の${jaSpecies(curSpecies(mon))}`;

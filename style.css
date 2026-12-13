@@ -507,3 +507,10 @@ h3,.mx-why,.timeline button,.solve td,.solve th{word-break:keep-all}
 .solvewrap>summary::-webkit-details-marker{display:none}
 @media (min-width:701px){.solvewrap>summary{display:none}}
 .solvewrap[open]>summary{font-size:0}.solvewrap[open]>summary::before{content:"▼ 閉じる";font-size:13px}
+/* 単語区切りなしの日本語が長いと横にはみ出す→スマホでは表の文字は普通に折り返す */
+@media (max-width:700px){.solve td,.solve th,.solve b{word-break:normal;overflow-wrap:anywhere}}
+.solve-busy.stopping{opacity:.7}
+.solve-busy.done{background:transparent;padding:4px 0;color:var(--muted)}
+.solve-busy{position:sticky;top:calc(var(--tbh,0px) + 4px);z-index:5;justify-content:space-between}
+.solve-busy.done{position:static}
+.solve-stop{flex:none}
