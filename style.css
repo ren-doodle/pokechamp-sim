@@ -411,3 +411,94 @@ h3,.mx-why,.timeline button,.solve td,.solve th{word-break:keep-all}
 }
 .card .head-btns{display:flex;flex-direction:column;gap:4px;align-items:stretch}
 .matrix tr.mx-gap>*{border-top:3px solid var(--muted)}
+/* ==== スマホ作り替え（2026-12-13）==== */
+.b-tools>summary{cursor:pointer;list-style:none;padding:6px 10px;border:1px solid var(--line);border-radius:8px;display:inline-block;font-size:13px}
+.b-tools>summary::-webkit-details-marker{display:none}
+.b-tools[open]>summary{margin-bottom:6px}
+@media (min-width:701px){.b-tools>summary{display:none}}
+.lastturn{margin-top:8px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;font-size:12px}
+.lastturn .ev{padding:1px 0 1px 8px;border-left:3px solid var(--line);margin-top:3px}
+.lastturn .ev-me{border-left-color:var(--me)}.lastturn .ev-opp{border-left-color:var(--opp)}
+.b-tabs{display:none}
+.b-dock{display:none}
+.xtoggle{cursor:pointer}
+.xtoggle td{color:var(--accent)}
+.logwrap>summary{cursor:pointer;margin-top:12px}
+@media (max-width:700px){
+  /* 対面：こちらと相手を左右に並べ、先に動く側は下に */
+  .arena{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:6px}
+  .arena>.side.me{order:1}.arena>.side.opp{order:2}.arena>.vs{order:3;grid-column:1/3;padding:6px!important}
+  .arena .side{padding:8px!important}
+  .arena .side .active{flex-direction:column;align-items:flex-start;gap:2px}
+  .arena .side .sprite.big{width:56px;height:56px}
+  .arena .sd-stats,.arena .sd-abil{display:none}
+  .arena .sd-name{font-size:14px!important}
+  .arena .sd-types .type{font-size:9px}
+  .arena .sd-hp{font-size:12px}
+  .arena .bench{gap:2px}
+  .arena .bench .b .bn{display:none}
+  .arena .bench{display:flex!important;flex-wrap:nowrap}
+  .arena .vs{display:flex;gap:4px 10px;align-items:center;justify-content:center;flex-wrap:wrap}
+  .arena .vs .speed br{display:none}
+  .arena .bench .b{font-size:10px;padding:2px}
+  .arena .vs .first{font-size:14px}.arena .vs .speed{font-size:11px}
+  /* 行動：タブで切り替え */
+  .b-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px;margin-top:10px;position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0}
+  .b-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px;text-align:left;border-width:2px}
+  .b-tabs button .small{font-size:10px;color:var(--muted)}
+  .b-tabs button b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .b-tabs button.on.me{border-color:var(--me);background:var(--panel2)}
+  .b-tabs button.on.opp{border-color:var(--opp);background:var(--panel2)}
+  .actions{margin-top:6px}
+  .actions[data-tab=me]>.col-opp,.actions[data-tab=opp]>.col-me{display:none}
+  .actions>.panel>h3:first-child{display:none}
+  .moves td:nth-child(4) .nw{display:none}
+  /* 下に固定の確定バー */
+  .b-dock{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;gap:8px;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -6px 16px #0006}
+  .b-dock .dk-txt{flex:1;min-width:0;font-size:12px;line-height:1.4}
+  .b-dock .dk-txt div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .b-dock .dk-txt .small{font-size:10px;color:var(--muted);display:inline-block;width:3em}
+  .b-dock .dk-me{color:var(--me)}.b-dock .dk-opp{color:var(--opp)}
+  .b-dock button{font-size:15px;padding:12px 14px;white-space:nowrap}
+  body.has-dock main{padding-bottom:90px}
+  /* 自分で進めるカードは下のバーと同じなので隠す */
+  .modecards>.modecard:first-child{display:none}
+}
+@media (max-width:700px){
+  .swtbl td:nth-child(2){word-break:keep-all;overflow-wrap:normal}
+  .swtbl td:nth-child(2) .sprite{display:none}
+  .lastturn{font-size:11px}
+}
+.sp-dot{display:none}
+@media (max-width:700px){
+  .arena .vs .speed br{display:none}.arena .vs .sp-dot{display:inline}
+  .arena .bench{flex-wrap:wrap!important;gap:2px 4px}
+  .arena .bench .b{display:flex;flex-direction:column;align-items:center;min-width:0}
+  .arena .bench .sprite{width:32px!important;height:32px!important}
+}
+.cbody>summary{list-style:none;cursor:pointer}
+.cbody>summary::-webkit-details-marker{display:none}
+@media (min-width:701px){.cbody>summary{display:none}}
+@media (max-width:700px){
+  .cbody>summary{display:flex;align-items:center;gap:8px;margin-top:6px;padding:6px 8px;background:var(--panel2);border-radius:8px;font-size:12px}
+  .cbody>summary .cb-line{flex:1;min-width:0;color:var(--muted);line-height:1.5}
+  .cbody>summary .cb-tap{flex:none;color:var(--accent);font-size:12px}
+  .cbody[open]>summary .cb-tap::before{content:"▲ 閉じる";}
+  .cbody[open]>summary .cb-tap{font-size:0}
+  .cbody[open]>summary .cb-tap::before{font-size:12px}
+  .cbody[open]>summary{margin-bottom:6px}
+  /* 一覧のチップを小さく */
+  .chips .chip{font-size:12px;padding:2px 8px 2px 4px}
+  .chips .chip .sprite.small{width:28px;height:28px}
+  .card .head .sprite:not(.small){width:56px;height:56px}
+}
+@media (max-width:700px){
+  .card .head-btns{flex-direction:row;gap:4px}
+  .card .head-btns button{padding:4px 8px;font-size:12px}
+  .teamgrid .card{padding:10px}
+}
+.callwrap>summary{cursor:pointer;color:var(--muted);margin:4px 0}
+@media (min-width:701px){.callwrap>summary{display:none}}
+.callwrap>summary{list-style:none}.callwrap>summary::-webkit-details-marker{display:none}
+.callwrap[open]>summary{font-size:0}.callwrap[open]>summary::before{content:"▼ 呼び出しを閉じる";font-size:12px}
+@media (max-width:700px){.arena .vs-empty{display:none!important}}

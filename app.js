@@ -321,6 +321,7 @@ function go(v, fromHistory = false) {
   if (!fromHistory && location.hash.slice(1) !== v) history[location.hash ? 'pushState' : 'replaceState'](null, '', '#' + v);
   const tab = v === 'setup' || v === 'battle' ? 'play' : v;
   document.querySelectorAll('#topbar nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
+  document.body.classList.remove('has-dock'); // 確定バーはシミュ画面だけ
   try { ({ title: renderTitle, team: renderTeam, setup: renderSetup, battle: renderBattle, calc: renderCalc })[v](); }
   catch (e) {
     // 保存データが壊れていて表示できないとき：その画面のデータだけ消して出し直す
@@ -393,6 +394,7 @@ function renderTeam() {
     <div class="grid teamgrid ${BOX_PICK != null ? 'picking' : ''}">${team.map((s, i) => teamCard(s, i)).join('')}</div>
     ${boxHTML(team)}`;
   team.forEach((s, i) => bindTeamCard(i, team));
+  app.querySelectorAll('details.cbody').forEach(d => d.ontoggle = () => { if (isMob()) d.open ? CARD_OPEN.add(d.dataset.ck) : CARD_OPEN.delete(d.dataset.ck); });
   bindBox(team);
   bindImport(team);
 }
@@ -787,7 +789,7 @@ function teamCard(s, i) {
         <button class="t-tobox small" type="button" title="パーティから外してボックスにしまう">ボックスへ</button>
         <button class="t-clear small danger">削除</button></div>
     </div>
-    <div class="kv">
+    ${cardBody('t' + i + s.species, s, `<div class="kv">
       <label>特性</label><select class="t-ability">${speciesAbilities(s.species).map(a => `<option value="${esc(a)}" ${a === s.ability ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
       <label>持ち物</label><input class="t-item" value="${esc(s.item ? jaItem(s.item) : 'なし')}">
       <label>性格</label><select class="t-nature">${natures.map(n => `<option value="${n}" ${n === s.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
@@ -799,7 +801,7 @@ function teamCard(s, i) {
     ${presetHTML()}
     <label>技</label>
     <div class="movegrid">${[0, 1, 2, 3].map(j => `<input class="t-move" data-j="${j}" value="${esc(jaMove(s.moves[j]))}" placeholder="技${j + 1}">`).join('')}</div>
-    ${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（特性 ${esc(jaAbility(Object.values(gen.species.get(toID(mega))?.abilities || {})[0]))}）</div>` : ''}
+    ${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（特性 ${esc(jaAbility(Object.values(gen.species.get(toID(mega))?.abilities || {})[0]))}）</div>` : ''}`)}
   </div>`;
 }
 // 選出はパーティの番号で覚えているので、その番号のポケモンが変わったら選出から外す
@@ -899,16 +901,16 @@ function calcSideHTML(c, role) {
   const chips = (arr, src) => arr.map((s, i) => `<span class="chip" data-load="${role}|${src}|${i}">${spriteHTML(s.species, 'small')}${esc(jaSpecies(s.species))}</span>`).join('');
   return `<div class="card calcside ${role === 'atk' ? 'mine' : 'opp'}" data-role="${role}">
     <b style="font-size:15px">${role === 'atk' ? '攻撃側' : '防御側'}</b>
-    ${team.length || opps.length ? `<div class="callrow">
+    ${team.length || opps.length ? `<details class="callwrap" data-ck="call${role}" ${!isMob() || CARD_OPEN.has('call' + role) ? 'open' : ''}><summary class="small">▶ マイパーティ・相手の想定から呼び出す</summary><div class="callrow">
       ${team.length ? `<div><span class="small muted">マイパーティから</span><div class="chips">${chips(team, 'team')}</div></div>` : ''}
-      ${opps.length ? `<div><span class="small muted">相手の想定から</span><div class="chips">${chips(opps, 'opp')}</div></div>` : ''}</div>` : ''}
+      ${opps.length ? `<div><span class="small muted">相手の想定から</span><div class="chips">${chips(opps, 'opp')}</div></div>` : ''}</div></details>` : ''}
     <div class="head">${spriteHTML(calcSpecies(x))}
       <div style="flex:1"><input class="c-species" value="${esc(jaSpecies(x.species))}">
       <div>${typesHTML(calcSpecies(x))} ${u?.rank ? `<span class="pill">使用率${u.rank}位</span>` : ''}</div></div>
       <button class="c-usage small" type="button" ${u ? '' : 'disabled'}>定番の型</button>
     </div>
     ${mega ? `<label class="megabtn ${x.mega ? 'on' : ''}"><input type="checkbox" class="c-mega" ${x.mega ? 'checked' : ''}><span>メガシンカ</span><span class="small">→ ${esc(jaSpecies(mega))}</span></label>` : ''}
-    <div class="kv">
+    ${cardBody('calc' + role, x, `<div class="kv">
       <label>特性</label><select class="c-ability">${(x.mega && mega ? [calcAbility(x)] : speciesAbilities(x.species)).map(a => `<option value="${esc(a)}" ${a === calcAbility(x) ? 'selected' : ''}>${esc(jaAbility(a))}</option>`).join('')}</select>
       <label>持ち物</label><input class="c-item" value="${esc(x.item ? jaItem(x.item) : 'なし')}">
       <label>性格</label><select class="c-nature">${natures.map(n => `<option value="${n}" ${n === x.nature ? 'selected' : ''}>${esc(jaNature(n))}</option>`).join('')}</select>
@@ -918,7 +920,8 @@ function calcSideHTML(c, role) {
     <label class="small muted">能力ポイント（合計 <b style="color:${total > RULE.statPoints.total ? 'var(--opp)' : 'inherit'}">${total}</b> / ${RULE.statPoints.total}）</label>
     <div class="sptable">${STATS.map(k => `<div>${STAT_S[k]}<br><input type="number" min="0" max="${RULE.statPoints.perStat}" class="c-sp" data-k="${k}" value="${x.sp[k] || 0}"><div class="stat">${st ? st[k] : '-'}</div></div>`).join('')}</div>
     ${presetHTML()}
-    <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_JA[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>
+    <div class="ed-ranks" style="margin-top:4px"><span class="small muted" style="align-self:center">ランク</span>${CALC_RANK_KEYS.map(k => `<label>${STAT_JA[k]}<select class="c-rank" data-k="${k}">${ranks.map(v => `<option value="${v}" ${v === (x.boosts[k] || 0) ? 'selected' : ''}>${v > 0 ? '+' + v : v === 0 ? '±0' : v}</option>`).join('')}</select></label>`).join('')}</div>`,
+      `${esc(jaAbility(calcAbility(x)))}・${esc(jaItem(x.item) || 'もちものなし')}・${esc(jaNature(x.nature))}<br>HP${x.hpPct ?? 100}%${x.status ? '・' + esc(STJ_ALL[x.status] || '') : ''}${CALC_RANK_KEYS.some(k => x.boosts[k]) ? '・ランク ' + CALC_RANK_KEYS.filter(k => x.boosts[k]).map(k => STAT_JA[k] + (x.boosts[k] > 0 ? '+' : '') + x.boosts[k]).join(' ') : ''}`)}
   </div>`;
 }
 function renderCalc() {
@@ -959,6 +962,7 @@ function renderCalc() {
   </div>`;
 
   const commit = () => { save('calc', c); renderCalc(); };
+  app.querySelectorAll('details.cbody, details.callwrap').forEach(d => d.ontoggle = () => { if (isMob()) d.open ? CARD_OPEN.add(d.dataset.ck) : CARD_OPEN.delete(d.dataset.ck); });
   for (const role of ['atk', 'def']) {
     const x = c[role], root = app.querySelector(`.calcside[data-role="${role}"]`);
     attachCombo(root.querySelector('.c-species'), speciesOptions, n => { if (!n) return; c[role] = calcSideDefault(n); commit(); });
@@ -1025,7 +1029,7 @@ function renderSetup() {
       <h3>こちらの選出（1〜${RULE.pickSize}体・最初に選んだのが先発）</h3>
       <div class="small muted">マイパーティから</div>
       <div class="chips">${team.some(Boolean) ? team.map((s, i) => s ? `<span class="chip mine ${setup.myPick.includes(i) ? 'sel' : ''}" data-i="${i}">${spriteHTML(s.species, 'small')}<b class="pno">${setup.myPick.includes(i) ? ['①','②','③','④','⑤','⑥'][pickNo(i) - 1] : ''}</b> ${esc(jaSpecies(s.species))}</span>` : '').join('') : '<button type="button" class="small" onclick="document.querySelector(\'[data-go=team]\').click()">マイパーティを作る</button>'}</div>
-      <details class="note freepick" ${qm || myFree.length ? 'open' : ''}><summary>ⓘ パーティ外のポケモンで試す</summary><div class="small muted" style="margin:6px 0">使用率の一覧から選ぶと、よく使われる型で入ります</div>
+      <details class="note freepick" id="s-free" ${qm || FREE_OPEN ? 'open' : ''}><summary>ⓘ パーティ外のポケモンで試す</summary><div class="small muted" style="margin:6px 0">使用率の一覧から選ぶと、よく使われる型で入ります</div>
       <div class="row"><input id="s-qm" placeholder="ポケモンを検索（全${ranked.length}体）" value="${esc(qm)}" style="flex:1"><span class="muted small">${qm ? `検索結果 ${filteredMe.length}件${filteredMe.length >= 40 ? '（多いので先頭40件）' : ''}` : '使用率トップ30'}</span></div>
       <div class="chips" style="margin-top:8px">${filteredMe.map(u => { const x = myFree.find(f => toID(f.p.species) === toID(u.name)); return `<span class="chip mine ${x ? 'sel' : ''}" data-mn="${esc(u.name)}"><span class="rk">${u.rank}位</span>${spriteHTML(u.name, 'small')}<b class="pno">${x ? ['①','②','③','④','⑤','⑥'][x.k] : ''}</b>${esc(jaSpecies(u.name))}</span>`; }).join('')}</div></details>
     </div>
@@ -1102,6 +1106,8 @@ function renderSetup() {
   setup.opp.forEach((o, i) => bindOppCard(setup, i));
   myFree.forEach(x => bindOppCard(setup, x.k, true));
   app.querySelectorAll('.go-team').forEach(b => b.onclick = () => go('team'));
+  app.querySelectorAll('details.cbody').forEach(d => d.ontoggle = () => { if (isMob()) d.open ? CARD_OPEN.add(d.dataset.ck) : CARD_OPEN.delete(d.dataset.ck); });
+  { const fr = app.querySelector('#s-free'); if (fr) fr.ontoggle = () => { FREE_OPEN = fr.open; }; }
   app.querySelectorAll('.pick-rm').forEach(b => b.onclick = () => { const L = b.dataset.side === 'me' ? setup.myPick : setup.opp; L.splice(+b.dataset.k, 1); save('setup', setup); renderSetup(); });
   // こちらの3体：技をこの選出だけ変える（マイパーティは変えない）
   app.querySelectorAll('.card[data-ti]').forEach(card => {
@@ -1178,6 +1184,13 @@ function oppDefaultSet(name) {
   s.pick4 = defaultPick4(s);
   return s;
 }
+// スマホではカードの中身を畳む（見出しと1行の要約だけ出す）。パソコンは常に開く
+const CARD_OPEN = new Set();
+let FREE_OPEN = false;
+function cardBody(key, set, body, line = null) {
+  const mv = (set.pick4 && set.pick4.some(Boolean) ? set.pick4 : set.moves).filter(Boolean).slice(0, 4).map(jaMove).join('・');
+  return `<details class="cbody" data-ck="${key}" ${!isMob() || CARD_OPEN.has(key) ? 'open' : ''}><summary><span class="cb-line">${line != null ? line : `${esc(jaItem(set.item) || 'もちものなし')}・${esc(jaAbility(set.ability))}<br>${esc(mv || '技なし')}`}</span><span class="cb-tap">変更</span></summary>${body}</details>`;
+}
 // マイパーティから選んだポケモンの型（技はこの選出だけ変えられる。ほかはマイパーティ画面で）
 function partyPickCard(base, k, ti, setup) {
   const s = withPartyMoves(setup, ti, base), changed = s.moves.join('|') !== [0, 1, 2, 3].map(j => base.moves[j] || '').join('|');
@@ -1187,7 +1200,7 @@ function partyPickCard(base, k, ti, setup) {
     <div class="head">${spriteHTML(s.species)}<div style="flex:1"><b>${k + 1}番目${k === 0 ? '（先発）' : ''} ${esc(jaSpecies(s.species))}</b>
       <div>${typesHTML(s.species)} <span class="pill">マイパーティ</span></div></div>
       <div class="head-btns"><button type="button" class="small go-team" title="マイパーティ画面で編集">編集</button><button type="button" class="small pick-rm" data-side="me" data-k="${k}" title="選出から外す（マイパーティはそのまま）">外す</button></div></div>
-    <div class="kv">
+    ${cardBody('ti' + ti, s, `<div class="kv">
       <label>特性</label><div>${esc(jaAbility(s.ability))}</div>
       <label>持ち物</label><div>${esc(s.item ? jaItem(s.item) : 'なし')}</div>
       <label>性格</label><div>${esc(jaNature(s.nature))}</div>
@@ -1195,7 +1208,7 @@ function partyPickCard(base, k, ti, setup) {
     </div>
     <div class="small"><b>実数値</b> ${line(st)}</div>
     ${stM ? `<div class="small muted">メガシンカ後（${esc(jaSpecies(mega))}） ${line(stM)}</div>` : ''}
-    ${pick4HTML(s, usageById[toID(s.species)] || { moves: [] }, 'party', changed)}
+    ${pick4HTML(s, usageById[toID(s.species)] || { moves: [] }, 'party', changed)}`)}
   </div>`;
 }
 function oppCard(o, i, mine = false) {
@@ -1206,7 +1219,7 @@ function oppCard(o, i, mine = false) {
   const moveSel = k => `<select class="o-move" data-k="${k}"><option value="">（なし）</option>${u.moves.map(m => `<option value="${esc(m.name)}" ${o.moves[k] === m.name ? 'selected' : ''}>${esc(jaMove(m.name))} ${Math.round(m.pct)}%</option>`).join('')}${o.moves[k] && !u.moves.some(m => m.name === o.moves[k]) ? `<option selected value="${esc(o.moves[k])}">${esc(jaMove(o.moves[k]))}</option>` : ''}</select>`;
   return `<div class="card ${mine ? 'mine' : ''}" data-${mine ? 'mi' : 'oi'}="${i}">
     <div class="head">${spriteHTML(o.species)}<div style="flex:1"><b>${`${i + 1}番目${i === 0 ? '（先発）' : ''} `}${esc(jaSpecies(o.species))}</b><div>${typesHTML(o.species)} <span class="pill">使用率${u.rank}位</span></div></div><div class="head-btns">${mine ? (inBox(boxSetOf(o)) ? '<button type="button" class="small" disabled>保存済み（マイパーティかボックス）</button>' : '<button type="button" class="small o-tobox" title="この型（いま選んでいる技）をマイパーティのボックスにしまう">ボックスに保存</button>') : ''}<button type="button" class="small pick-rm" data-side="${mine ? 'me' : 'opp'}" data-k="${i}" title="選出から外す">外す</button></div></div>
-    <div class="kv">
+    ${cardBody((mine ? 'mi' : 'oi') + i + o.species, o, `<div class="kv">
       <label>特性</label><select class="o-ability">${opt(u.abilities, o.ability, jaAbility)}</select>
       <label>持ち物</label><select class="o-item">${opt(u.items, o.item, jaItem)}</select>
       <label>性格</label><select class="o-nature">${opt(u.natures, o.nature, jaNature)}${u.natures.some(x => x.name === o.nature) ? '' : `<option value="${esc(o.nature)}" selected>${esc(jaNature(o.nature))}</option>`}</select>
@@ -1217,7 +1230,7 @@ function oppCard(o, i, mine = false) {
     <div class="small">実数値 ${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : '-'}</div>
     ${mine ? `${mega ? `<div class="small muted">メガシンカ可：${esc(jaSpecies(mega))}（対戦画面で選ぶ）</div>` : ''}
     ${pick4HTML(o, u, 'free')}` : `${mega ? `<label class="small"><input type="checkbox" class="o-mega" ${o.useMega ? 'checked' : ''}> メガシンカしてくる想定（${esc(jaSpecies(mega))}）</label>` : ''}
-    ${pick4HTML(o, u)}`}
+    ${pick4HTML(o, u)}`}`)}
   </div>`;
 }
 // 選んでいない技を採用率順に並べる。採用率4位と10ポイント以内の技には「4位と近い」の印を付ける
@@ -2636,25 +2649,33 @@ function renderBattle() {
     for (const x of ['me', 'opp']) if (acts[x].type === 'move' && acts[x].mega && canMega(sim, x)) active(sim, x).mega = true;
     const { movers, info } = order(sim, acts);
     firstTxt = movers.length === 2 ? `<div class="first" style="color:var(--${movers[0] === 'me' ? 'me' : 'opp'})">${sideJa(movers[0])}が先に動く</div>
-      <div class="speed">素早さ ${info.me.spe} vs ${info.opp.spe}${['me', 'opp'].some(x => acts[x].type === 'move' && acts[x].mega && canMega(s, x)) ? '（メガ後）' : ''}${info.me.pr || info.opp.pr ? `<br>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br>同速（こちら先攻として計算）' : ''}${s.field.trickRoom ? '<br>トリックルーム中' : ''}</div>`
+      <div class="speed">素早さ ${info.me.spe} vs ${info.opp.spe}${['me', 'opp'].some(x => acts[x].type === 'move' && acts[x].mega && canMega(s, x)) ? '（メガ後）' : ''}${info.me.pr || info.opp.pr ? `<br><span class="sp-dot">・</span>優先度 ${info.me.pr} vs ${info.opp.pr}` : ''}${info.me.spe === info.opp.spe && info.me.pr === info.opp.pr ? '<br><span class="sp-dot">・</span>同速（こちら先攻として計算）' : ''}${s.field.trickRoom ? '<br><span class="sp-dot">・</span>トリックルーム中' : ''}</div>`
       : sw.length ? `<div class="speed">交代が先に行われる</div>` : '';
   }
+  const toolsOpen = !isMob() || TOOLS_OPEN;
+  const tab = s.pending && !s.pending[B_TAB] ? other(B_TAB) : B_TAB;
+  const lastEv = s.label && !/前$/.test(s.label) ? turnEvents(s.log) : [];
   app.innerHTML = `
+  <details class="b-tools" id="b-tools" ${toolsOpen ? 'open' : ''}><summary>⚙ 計算モード・手動変更・終了 <span class="muted small">（${mode === 'median' ? '中央値' : '不運'}モード）</span></summary>
   <div class="row" style="justify-content:space-between">
     <div class="modes">計算モード：<button data-m="median" class="${mode === 'median' ? 'on' : ''}">中央値モード</button><button data-m="worst" class="${mode === 'worst' ? 'on' : ''}">不運モード</button></div>
-    <span><button class="mobonly" type="button" onclick="document.getElementById('b-actions')?.scrollIntoView({behavior:'smooth'})">行動を選ぶ↓</button> <button id="b-setup2" type="button">選出・相手の想定を見る</button> ${s.over ? '' : '<button id="b-end" type="button">■ このシミュを終了</button>'}</span>
+    <span><button id="b-setup2" type="button">選出・相手の想定を見る</button> ${s.over ? '' : '<button id="b-end" type="button">■ このシミュを終了</button>'}</span>
   </div>
   ${noteHTML('計算モードと運の扱い', ['中央値モード＝両者とも乱数の真ん中のダメージ', '不運モード＝こちらの攻撃は最低乱数・相手の攻撃は最高乱数（最悪のケース）', ...RANDOM_NOTES])}
+  ${s.over ? '' : editorHTML(s)}
+  </details>
   <div class="timeline">${tl}</div>
   ${B.cur < B.history.length - 1 ? `<div class="warnbox">過去のターンを表示中。ここから別の行動で確定すると、これより後の${B.history.length - 1 - B.cur}ターン分は置き換わります。</div>` : ''}
   <div class="fieldbar">${fieldText(s)}</div>
-  ${s.over ? '' : editorHTML(s)}
   <div class="arena" style="margin-top:8px">
     ${sideHTML(s, 'me')}
-    <div class="vs panel">${firstTxt || '<div class="muted">—</div>'}</div>
+    <div class="vs panel ${firstTxt ? '' : 'vs-empty'}">${firstTxt || '<div class="muted">—</div>'}</div>
     ${sideHTML(s, 'opp')}
   </div>
-  ${s.over ? `<div class="result">${{ me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[s.over]}（${s.turn}ターン）<div style="margin-top:10px"><button class="primary" id="b-new" type="button">新しいシミュへ ▶</button></div></div>` : actionsHTML(s, plan)}
+  ${lastEv.length ? `<div class="lastturn"><div class="small muted">${esc(s.label)}に起きたこと</div>${lastEv.map(e => `<div class="ev ev-${evSide(e)}">${esc(e)}</div>`).join('')}</div>` : ''}
+  ${s.over ? `<div class="result">${{ me: '🎉 こちらの勝ち', opp: '相手の勝ち', draw: '引き分け' }[s.over]}（${s.turn}ターン）<div style="margin-top:10px"><button class="primary" id="b-new" type="button">新しいシミュへ ▶</button></div></div>` : `
+  <div class="b-tabs">${['me', 'opp'].filter(x => !s.pending || s.pending[x]).map(x => `<button type="button" data-tab="${x}" class="${tab === x ? 'on' : ''} ${x}"><span class="small">${x === 'me' ? 'こちらの行動' : '相手の行動（想定）'}</span><b>${esc(planLabel(s, x, plan[x]))}</b></button>`).join('')}</div>
+  ${actionsHTML(s, plan, tab)}`}
   ${!s.over ? `<div class="modecards">
     <div class="modecard">
       <div class="mc-title">▶ 自分で進める</div>
@@ -2669,10 +2690,17 @@ function renderBattle() {
       <label class="mc-opt">読みの深さ ${depthSelect()}</label>
       <button class="primary mc-btn" id="b-solve" type="button">この局面からの勝敗を予測する</button>
     </div></div><div id="b-solve-out"></div>` : ''}
-  <h3>ログ（${esc(s.label)}）</h3>
-  <div class="log">${esc(s.log.join('\n'))}</div>`;
+  <details class="logwrap" ${isMob() ? '' : 'open'}><summary><h3 style="display:inline">ログ（${esc(s.label)}）</h3></summary>
+  <div class="log">${esc(s.log.join('\n'))}</div></details>
+  ${!s.over ? `<div class="b-dock"><div class="dk-txt">${['me', 'opp'].filter(x => plan[x]).map(x => `<div class="dk-${x}"><span class="small">${x === 'me' ? 'こちら' : '相手'}</span> ${esc(planLabel(s, x, plan[x]))}</div>`).join('')}</div>
+    <button class="primary" type="button" id="b-go2">${s.pending ? '交代を確定' : B.cur < B.history.length - 1 ? 'ここから進める' : `${s.turn + 1}ターン目を確定`}</button></div>` : ''}`;
+  document.body.classList.toggle('has-dock', !s.over);
 
   app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { B.cur = +b.dataset.t; save('battle', B); renderBattle(); });
+  app.querySelector('#b-tools').ontoggle = e => { if (isMob()) TOOLS_OPEN = e.target.open; };
+  app.querySelectorAll('button[data-tab]').forEach(b => b.onclick = () => { B_TAB = b.dataset.tab; renderBattle(); });
+  app.querySelectorAll('[data-extra]').forEach(b => b.onclick = () => { EXTRA_OPEN[b.dataset.extra] = !EXTRA_OPEN[b.dataset.extra]; renderBattle(); });
+  { const g2 = app.querySelector('#b-go2'); if (g2) g2.onclick = () => app.querySelector('#b-go')?.click(); }
   app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; localStorage.setItem('pcs:mode2', mode); renderBattle(); });
   app.querySelectorAll('[data-act]').forEach(el => el.onclick = e => {
     if (e.target.tagName === 'INPUT' && e.target.type === 'checkbox') return;
@@ -2703,7 +2731,7 @@ function renderBattle() {
     };
   }
   const endBattle = () => { localStorage.removeItem(K('battle')); go('setup'); };
-  app.querySelector('#b-end').onclick = async () => { if (s.over || await ask('このシミュを終了して、選出画面に戻りますか？（選出と相手の想定はそのまま残ります）')) endBattle(); };
+  const be = app.querySelector('#b-end'); if (be) be.onclick = async () => { if (s.over || await ask('このシミュを終了して、選出画面に戻りますか？（選出と相手の想定はそのまま残ります）')) endBattle(); };
   const nb = app.querySelector('#b-new'); if (nb) nb.onclick = endBattle;
   const sb = app.querySelector('#b-solve'); if (sb) sb.onclick = () => { sb.disabled = true; runSolver(app.querySelector('#b-solve-out'), s, B).finally(() => { sb.disabled = false; }); };
   app.querySelector('#b-setup2').onclick = () => go('setup');
@@ -2736,6 +2764,25 @@ function ask(msg) {
 }
 // ---- 局面の手動変更（天気・フィールド・壁・ランク・HP・状態異常）
 let editorOpen = false;
+// スマホ表示の状態（設定の開閉・行動タブ・ほかの技の開閉）
+const isMob = () => matchMedia('(max-width:700px)').matches;
+let TOOLS_OPEN = false, B_TAB = 'me';
+const EXTRA_OPEN = { me: false, opp: false };
+// 1ターンのログから「起きたこと」を短く抜き出す（勝敗予測の表・直前のターン表示で共通）
+function turnEvents(log) {
+  let lastMove = '';
+  return log.filter(l => typeof l === 'string').map(l => { const m = l.match(/^(こちら|相手)の.+?の(.+)！$/); if (m) { lastMove = m[2]; return null; } return (/^\s+(効果はばつぐんだ！ |効果はいまひとつ… )?(こちら|相手)の.+に\d+ダメージ/.test(l) || /^\s+(効果がない|しかし)/.test(l)) && lastMove ? `${lastMove} → ${l.trim()}` : l; })
+    .filter(l => l && /ダメージ|たおれた|回復|動けない|眠っている|目を覚ました|わるあがき|メガシンカした|上がった|下がった|↑|↓|しかし|まもり|みがわり|状態になった|手持ちに戻|効果がない|外れた|くりだした/.test(l))
+    .map(l => l.trim().replace(/［乱数幅[^］]*］/g, '').replace(/→ 残り \d+\/\d+/g, '').replace(/効果は(ばつぐんだ！|いまひとつ…) /g, m => m.startsWith('効果はば') ? '◎' : '△').replace(/\s+/g, ' ').trim());
+}
+const evSide = e => { const a = e.indexOf('こちら'), b = e.indexOf('相手'); return a < 0 ? 'opp' : b < 0 ? 'me' : a < b ? 'me' : 'opp'; };
+// 選んでいる行動を短い文字に（下のバー用）
+function planLabel(s, side, p) {
+  if (!p) return '—';
+  if (p.type === 'switch') return `${jaSpecies(curSpecies(s.sides[side].team[p.to]))}に交代`;
+  if (p.type === 'move' && p.move) return `${p.mega && canMega(s, side) ? 'メガ＋' : ''}${jaMove(p.move)}`;
+  return '未選択';
+}
 const STJ_ALL = { '': 'なし', brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり' };
 function editorHTML(s) {
   const sel = (key, opts, cur) => `<select data-e="${key}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -2812,14 +2859,14 @@ function sideHTML(s, side) {
     <div class="small muted">${side === 'me' ? 'こちら' : '相手（想定）'}</div>
     <div class="active">${spriteHTML(curSpecies(mon), 'big')}
       <div style="flex:1">
-        <b style="font-size:16px">${esc(jaSpecies(curSpecies(mon)))}</b> ${typesHTML(curSpecies(mon))}
+        <b class="sd-name" style="font-size:16px">${esc(jaSpecies(curSpecies(mon)))}</b> <span class="sd-types">${typesHTML(curSpecies(mon))}</span>
         ${hpBar(mon)}
-        <div>HP <b>${mon.hp}</b>/${mon.maxHP}（${Math.round(mon.hp / mon.maxHP * 1000) / 10}%）${mon.status ? ` <span class="pill" style="color:var(--warn)">${STJ[mon.status]}</span>` : ''}${mon.fainted ? ' <span class="ko">ひんし</span>' : ''}</div>
-        <div class="small muted">${esc(jaAbility(curAbility(mon)))}／${esc(jaItem(curItem(mon)))}${mon.itemGone ? '（消費済）' : ''}／${esc(jaNature(mon.set.nature))}</div>
-        <div class="small muted">${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : ''}</div>
+        <div class="sd-hp">HP <b>${mon.hp}</b>/${mon.maxHP}（${Math.round(mon.hp / mon.maxHP * 1000) / 10}%）${mon.status ? ` <span class="pill" style="color:var(--warn)">${STJ[mon.status]}</span>` : ''}${mon.fainted ? ' <span class="ko">ひんし</span>' : ''}</div>
+        <div class="small muted sd-abil">${esc(jaAbility(curAbility(mon)))}／${esc(jaItem(curItem(mon)))}${mon.itemGone ? '（消費済）' : ''}／${esc(jaNature(mon.set.nature))}</div>
+        <div class="small muted sd-stats">${st ? STATS.map(k => `${STAT_S[k]}${st[k]}`).join(' ') : ''}</div>
         ${boosts ? `<div class="boosts">${esc(boosts)}</div>` : ''}
       </div></div>
-    <div class="bench">${sd.team.map((m, i) => `<div class="b ${m.fainted ? 'ko' : ''}" style="${i === sd.active ? 'outline:1px solid var(--line);border-radius:6px' : ''}">${spriteHTML(curSpecies(m), 'small')}<span>${esc(jaSpecies(curSpecies(m)))}</span><span>${Math.round(m.hp / m.maxHP * 100)}%</span></div>`).join('')}</div>
+    <div class="bench">${sd.team.map((m, i) => `<div class="b ${m.fainted ? 'ko' : ''}" style="${i === sd.active ? 'outline:1px solid var(--line);border-radius:6px' : ''}">${spriteHTML(curSpecies(m), 'small')}<span class="bn">${esc(jaSpecies(curSpecies(m)))}</span><span>${Math.round(m.hp / m.maxHP * 100)}%</span></div>`).join('')}</div>
   </div>`;
 }
 function defaultPlan(s) {
@@ -2865,13 +2912,13 @@ function previewState(s, plan) {
   for (const x of ['me', 'opp']) if (!s.pending && plan[x]?.type === 'move' && plan[x].mega && canMega(sim, x)) active(sim, x).mega = true;
   return sim;
 }
-function actionsHTML(s0, plan) {
+function actionsHTML(s0, plan, tab = 'me') {
   const s = previewState(s0, plan);
   const col = side => {
     const p = plan[side] || {};
     const mon = active(s, side), foe = active(s, other(side));
     const title = side === 'me' ? 'こちらの行動' : '相手の行動（想定）';
-    let h = `<div class="panel" style="border-top:3px solid var(--${side})"><h3>${title}</h3>`;
+    let h = `<div class="panel col-${side}" style="border-top:3px solid var(--${side})"><h3>${title}</h3>`;
     if (s.pending && !s.pending[side]) return h + '<div class="muted">待機（相手の交代先選び）</div></div>';
     if (!s.pending) {
       if (canMega(s0, side)) h += `<label class="megabtn ${p.mega ? 'on' : ''}"><input type="checkbox" data-mega="${side}" ${p.mega ? 'checked' : ''}><span>メガシンカ</span><span class="small">→ ${esc(jaSpecies(megaForm(mon.set)))}</span></label>`;
@@ -2885,6 +2932,9 @@ function actionsHTML(s0, plan) {
       if (prob) { opts.forEach(o => { if (prob[o.name] == null) prob[o.name] = 0; }); const own = fixedOwn || opts; opts = [...[...own].sort((a, b) => prob[b.name] - prob[a.name]), ...opts.filter(o => !own.includes(o))]; }
       h += (side === 'opp' ? '' : noteHTML('表の見方', ['● いま選んでいる行動（行を押すと選べる）　★ おすすめの行動', 'メガシンカにチェックを入れると、そのターンの最初にメガシンカする。下の表もメガシンカ後の能力で計算', '相手の表は「打つ確率（推定）」の高い順。採用率（その技を持っている確率）と、持っていたらこの場面で選びそうかを掛け合わせて合計100%にした目安で、実際の対戦データではない', '残りHP＝その技を受けたあとに相手のHPがどれだけ残るか。バーの濃い色＝最低でも残る分、薄い色＝乱数しだいで残る分（緑＝半分より上、黄＝2割〜半分、赤＝2割以下）', '採用率＝そのポケモンの使用者のうち、この技を入れている人の割合', '確定数＝あと何回当てれば倒せるか。「確定2発」は必ず2回、「乱数2発」はダメージの振れ幅しだいで2回（運が悪いと3回）', 'ひとこと＝この技を選ぶ（選ばない）理由', '交代の表：受けるダメージ＝相手の一番強い技を交代先が受けたときの量。交代後の一番強い技＝交代先が次に出せる一番強い技']))
         + `<table class="moves ${prob ? 'oppmoves' : ''}"><tr><th></th><th>技</th><th>${prob ? '打つ確率<div class="small muted">（推定）</div>' : '採用率'}</th><th>${esc(jaSpecies(curSpecies(foe)))}の残りHP</th><th class="num nw">確定数</th><th>ひとこと</th></tr>`;
+      // 登録していない技（決めた4つ以外）は畳んでおく。選んでいる技がそこにあれば開いたまま
+      const nExtra = mon.set.fixed && dm.splitAt > 0 ? opts.length - dm.splitAt : 0;
+      const extraOpen = EXTRA_OPEN[side] || (p.type === 'move' && opts.findIndex(o => o.name === p.move) >= dm.splitAt && nExtra > 0);
       opts.forEach((o, k) => {
         const sel = p.type === 'move' && p.move === o.name;
         const i = o.info;
@@ -2894,7 +2944,8 @@ function actionsHTML(s0, plan) {
         })();
         const ko = i && !i.status ? koText(i.rolls, foe.hp, !foe.itemGone && foe.set.item === 'Focus Sash' && foe.hp === foe.maxHP) : '';
         if (mon.set.fixed && dm.splitAt > 0 && k === 0) h += `<tr class="sep own ${side}"><td colspan="6">${side === 'me' ? 'マイパーティで登録した技' : '相手の技（選出画面で決めた4つ）'}</td></tr>`;
-        if (mon.set.fixed && k === dm.splitAt && k < opts.length) h += `<tr class="sep other"><td colspan="6">${side === 'me' ? '登録していない技' : '決めた4つ以外の技'}<span class="small muted">（採用率順・試しに選ぶ用）</span></td></tr>`;
+        if (nExtra > 0 && k === dm.splitAt) h += `<tr class="sep other xtoggle" data-extra="${side}"><td colspan="6">${extraOpen ? '▼' : '▶'} ${side === 'me' ? '登録していない技' : '決めた4つ以外の技'}（${nExtra}個）<span class="small muted">${extraOpen ? '押すと閉じる' : '押すと開く・試しに選ぶ用'}</span></td></tr>`;
+        if (nExtra > 0 && k >= dm.splitAt && !extraOpen) return;
         const tag = dm.tags[o.name];
         h += `<tr class="${sel ? 'sel' : ''} ${tag ? 'extra' : ''}" data-act="${side}|move|${esc(o.name)}">
           <td>${sel ? '●' : '○'}${o.name === rec ? '<span class="star" title="推奨">★</span>' : ''}</td>
@@ -2940,7 +2991,7 @@ function actionsHTML(s0, plan) {
     }
     return h + '</div>';
   };
-  return `<div class="actions" id="b-actions">${col('me')}${col('opp')}</div>`;
+  return `<div class="actions" id="b-actions" data-tab="${tab}">${col('me')}${col('opp')}</div>`;
 }
 
 init().catch(e => { document.getElementById('app').innerHTML = `<div class="warnbox">読み込みに失敗しました：${esc(e.message)}<br>起動用のファイル（起動.command）から開いてください。</div>`; console.error(e); });
