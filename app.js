@@ -2542,6 +2542,20 @@ function resolve1(prev, acts) {
 }
 
 // ---------------------------------------------------------------- 推奨（相手AI・こちらの候補）
+// 守る側が、この技より先に壁（リフレクター・ひかりのかべ・オーロラベール）を張れるか。張れるならその技名
+function screenMoveFor(s, dside, def, mv) {
+  const sd = s.sides[dside], cat = mv?.category;
+  const want = cat === 'Physical' ? ['Reflect', 'Aurora Veil'] : cat === 'Special' ? ['Light Screen', 'Aurora Veil'] : [];
+  return want.find(w => def.set.moves.includes(w) && !(sd[toID(w)] > 0) && (w !== 'Aurora Veil' || s.field.weather === 'Snow')) || null;
+}
+function wallOrder(s, side, atk, def, n, mv) {
+  const w = screenMoveFor(s, other(side), def, mv); if (!w) return null;
+  const pa = priorityOf(s, side, atk, n), pd = priorityOf(s, other(side), def, w);
+  const defFaster = speedOf(s, other(side), def) > speedOf(s, side, atk) !== !!s.field.trickRoom;
+  return { w, first: pd > pa || (pd === pa && defFaster) };
+}
+const screenFirst = (...a) => { const o = wallOrder(...a); return o?.first ? o.w : null; };
+const beatsScreen = (...a) => { const o = wallOrder(...a); return !!o && !o.first; };
 function moveOptions(s, side, override = null) {
   const atk = active(s, side), def = active(s, other(side));
   const usage = usageById[toID(atk.set.species)];
@@ -2558,7 +2572,11 @@ function moveOptions(s, side, override = null) {
     let score = 0, why = '';
     if (!info) { why = '計算不可'; }
     else if (!info.status) {
-      const frac = def.hp ? info.value / def.hp : 0;
+      let frac = def.hp ? info.value / def.hp : 0;
+      // 相手が先に壁（いたずらごころのリフレクター等）を張れるなら、張られた後のダメージも半々で見込む。
+      // 壁より先に動ける技（であいがしら等）はこの割引なし＝「張られる前に削る」択が選ばれやすくなる
+      const wall = screenFirst(s, side, atk, def, n, mv);
+      if (wall) frac *= 0.75;
       score = Math.min(frac, 1) * 100;
       why = frac >= 1 ? '倒せる' : '';
       if (frac >= 1) {
@@ -2567,6 +2585,8 @@ function moveOptions(s, side, override = null) {
         why = koProb === 1 ? '確実に倒せる' : `倒せる（乱数${Math.round(koProb * 100)}%）`;
         if (!iAmFaster && priorityOf(s, side, atk, n) > 0) why = '先制技で倒せる';
       }
+      if (wall) why = why || `${jaMove(wall)}を先に張られるかも`;
+      else if (frac > 0 && beatsScreen(s, side, atk, def, n, mv)) why = why || '壁より先に打てる';
       if (FIRST_TURN_ONLY.has(id) && s.sides[side].stayed) { score = 0; why = '初ターン以外は失敗'; }
       if (PIVOT.has(id) && threat >= 0.5) { score += 15; why += '・不利なので引き'; }
       if (SELF_AFTER[id] && Object.values(SELF_AFTER[id]).some(v => v < 0)) score -= 3;
