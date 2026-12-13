@@ -32,6 +32,11 @@ async function init() {
   await loadRule(RULES.rules.includes(ruleId) ? ruleId : RULES.active);
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   window.addEventListener('popstate', () => { const h = location.hash.slice(1); go(VIEWS.includes(h) ? h : 'title', true); });
+  // スマホ幅⇔広い幅をまたいだら（横向き・iPad等）描き直す。畳んだカードが開けなくなるのを防ぐ
+  matchMedia('(max-width:700px)').addEventListener('change', () => { const y = scrollY; go(view, true); scrollTo(0, y); });
+  // 上のメニューの高さ（スマホで行動タブをその下に固定するため）
+  const tbh = () => document.documentElement.style.setProperty('--tbh', (document.getElementById('topbar')?.offsetHeight || 0) + 'px');
+  tbh(); addEventListener('resize', tbh);
   const h0 = location.hash.slice(1); go(VIEWS.includes(h0) ? h0 : 'title', true);
 }
 
@@ -1631,6 +1636,7 @@ function solveResultHTML(res) {
         <div class="muted" style="margin-top:3px">こちら：${hpTxt(x.state, 'me')}<br>相手：${hpTxt(x.state, 'opp')}</div></td></tr>`;
   }).join('');
   return `<div class="result ref" style="margin-top:8px">${head}・${f.turn}ターン）</div>
+    <details class="solvewrap" ${isMob() ? '' : 'open'}><summary>▶ この流れを1ターンずつ見る（${res.line.length - 1}手）</summary>
     <table class="moves solve"><tr><th>手順</th><th>こちらが選んだ行動</th><th>相手が選んだ行動</th><th>起きたこと（◎ばつぐん △いまひとつ）</th></tr>${rows}</table>
     ${noteHTML('表の見方と計算の前提', [
       '選んだ行動でも、ひるみ等で実際には出なかった場合は「起きたこと」に書かれる', '読み合い＝正解が1つに決まらない場面で、相手に読まれないよう混ぜて使うべき手とその割合（じゃんけんと同じ理屈）。表は割合が一番高い手を選んだ流れ',
@@ -1640,7 +1646,7 @@ function solveResultHTML(res) {
       ...RANDOM_NOTES,
       '相手の型は「相手の想定」のとおり',
       'PPはチャンピオンズの規則で減り、切れたらわるあがき',
-      `毎ターン${SOLVE_DEPTH}ターン先まで全パターンを読んで手を決める（近似）`])}
+      `毎ターン${SOLVE_DEPTH}ターン先まで全パターンを読んで手を決める（近似）`])}</details>
     <div class="confirm"><button class="primary" id="solve-load">この流れをシミュに読み込む（1手ずつ見返せる）</button></div>`;
 }
 // ボタンから呼ぶ：結果を el に表示
@@ -2741,11 +2747,11 @@ function renderBattle() {
     const next = resolve1(s, actsFromPlan(s, plan));
     // 先のターンがあり、同じ結果になるなら（読み込んだ流れの見返しなど）そのまま1手進むだけ
     const ahead = B.history[B.cur + 1];
-    if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; save('battle', B); renderBattle(); toTop(); return; }
+    if (ahead && JSON.stringify(ahead.sides) === JSON.stringify(next.sides) && ahead.over === next.over) { B.cur++; B_TAB = 'me'; save('battle', B); renderBattle(); toTop(); return; }
     if (ahead && !await ask(`${ahead.label}以降のターンを置き換えます。よろしいですか？`)) { goBtn.disabled = false; return; }
     B.history = B.history.slice(0, B.cur + 1); B.history.push(next); B.cur++;
     for (const k of Object.keys(B.plan)) if (+k >= B.cur) delete B.plan[k];
-    save('battle', B); renderBattle(); toTop();
+    B_TAB = 'me'; save('battle', B); renderBattle(); toTop();
   };
 }
 // 確定したら画面の一番上（HPと場の状態・結果）に戻す
@@ -2780,7 +2786,7 @@ const evSide = e => { const a = e.indexOf('こちら'), b = e.indexOf('相手');
 function planLabel(s, side, p) {
   if (!p) return '—';
   if (p.type === 'switch') return `${jaSpecies(curSpecies(s.sides[side].team[p.to]))}に交代`;
-  if (p.type === 'move' && p.move) return `${p.mega && canMega(s, side) ? 'メガ＋' : ''}${jaMove(p.move)}`;
+  if (p.type === 'move' && p.move) return `${p.mega && canMega(s, side) ? 'メガシンカ＋' : ''}${jaMove(p.move)}`;
   return '未選択';
 }
 const STJ_ALL = { '': 'なし', brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり' };
