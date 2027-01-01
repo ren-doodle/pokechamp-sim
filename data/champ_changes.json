@@ -1,6 +1,6 @@
 {
  "source": "https://raw.githubusercontent.com/smogon/pokemon-showdown/master/data/mods/champions/",
- "fetchedAt": "2027-01-01 07:00",
+ "fetchedAt": "2027-01-02 07:00",
  "moves": {
   "anchorshot": {
    "basePower": 90
@@ -171,6 +171,12 @@
   "healer": {
    "changed": true
   },
+  "lightningrod": {
+   "changed": true
+  },
+  "motordrive": {
+   "changed": true
+  },
   "naturalcure": {
    "changed": true
   },
@@ -180,7 +186,13 @@
   "runaway": {
    "changed": true
   },
+  "sapsipper": {
+   "changed": true
+  },
   "stalwart": {
+   "changed": true
+  },
+  "stormdrain": {
    "changed": true
   },
   "toxicboost": {
@@ -198,11 +210,20 @@
   "unseenfist": {
    "changed": true
   },
+  "wellbakedbody": {
+   "changed": true
+  },
   "wimpout": {
+   "changed": true
+  },
+  "windrider": {
    "changed": true
   }
  },
  "items": {
+  "adrenalineorb": {
+   "changed": true
+  },
   "ejectbutton": {
    "changed": true
   }
